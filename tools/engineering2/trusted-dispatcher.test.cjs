@@ -1,5 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
+const {makeGitHubBackend}=require('./github-fenced-backend.cjs');
 const {generateKeyPairSync,sign}=require('node:crypto');
 const {authenticate,message,createDispatcher,verifyCI,BRANCH,LEDGER,OUTPUT}=require('./trusted-dispatcher.cjs');
 async function main(){
@@ -51,6 +52,13 @@ async function main(){
  check('skipped check denied',!(await ci(run,[{...job,steps:[{name:'tests',status:'completed',conclusion:'skipped'}]}])).ok);
  check('missing job denied',!(await ci(run,[])).ok);
  check('truncated connector summary denied',!(await ci({id:5,workflow_id:policy.workflowId,status:'completed',conclusion:'success'})).ok);
+ let mutationInput,pinnedRead;
+ const realAdapter=makeGitHubBackend({getRef:async()=>head,getFile:async(_r,_p,ref)=>{pinnedRead=ref;return {sha:base,content:JSON.stringify(ledger)}},graphql:async(_q,v)=>{mutationInput=v.input;return {data:{createCommitOnBranch:{commit:{oid:base}}}}}});
+ check('backend snapshot pinned to exact ref',(await realAdapter.snapshot(BRANCH)).head===head&&pinnedRead===head);
+ check('atomic GraphQL commit request',await realAdapter.publishChild({branch:BRANCH,expectedHead:head,force:false,files:{[LEDGER]:JSON.stringify(ledger),[OUTPUT]:'test'}}));
+ check('expectedHeadOid and both paths bound',mutationInput.expectedHeadOid===head&&mutationInput.fileChanges.additions.length===2&&mutationInput.branch.branchName===BRANCH);
+ await assert.rejects(()=>realAdapter.publishChild({branch:'main',expectedHead:head,force:false,files:{[LEDGER]:'x'}}));checks.push('backend default branch rejected');
+ await assert.rejects(()=>realAdapter.publishChild({branch:BRANCH,expectedHead:head,force:false,files:{[LEDGER]:'x','public/app.js':'x'}}));checks.push('backend external path rejected');
  console.log(checks.length+' trusted dispatcher checks passed');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});
