@@ -1,0 +1,22 @@
+name: Engineering 2.0 controller protocol
+on:
+  pull_request:
+    paths:
+      - 'tools/engineering2/**'
+      - '.github/workflows/engineering2-controller.yml'
+permissions:
+  contents: read
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tools/engineering2/controller-prototype.cjs
+      - run: node tools/engineering2/durable-controller.test.cjs
