@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": 2,
+  "version": 3,
   "release": "HOLD",
   "mode": "PILOT_ONLY",
   "tasks": [
@@ -14,7 +14,7 @@
         "tools/engineering2"
       ],
       "dependencies": [],
-      "state": "BLOCKED",
+      "state": "READY",
       "base": "7e9f7370583465361d1d1a64066ff3edd3a88d42",
       "acceptanceChecks": [
         "CAS stale write rejection",
@@ -24,13 +24,17 @@
       "owner": null,
       "token": null,
       "until": null,
-      "blocker": "expired-lease-reconciliation",
+      "blocker": null,
       "recovery": {
         "formerOwner": "synthetic-worker-1",
         "formerToken": "pilot-token-1",
         "formerUntil": 2000,
         "evidence": "Synthetic lease clock reached expiry; no application writes authorized.",
         "at": 2000
+      },
+      "reconciliation": {
+        "evidence": "Synthetic-only pilot; no external worker or application writes were started.",
+        "at": 2100
       }
     }
   ],
@@ -47,6 +51,13 @@
       "identity": "{\"principal\":{\"id\":\"synthetic-controller\",\"role\":\"A\"},\"request\":{\"evidence\":\"Synthetic lease clock reached expiry; no application writes authorized.\",\"expectedVersion\":1,\"id\":\"1810-pilot\",\"type\":\"recover\"}}",
       "version": 2,
       "type": "recover",
+      "claimToken": null
+    },
+    {
+      "id": "pilot-reconcile",
+      "identity": "{\"principal\":{\"id\":\"synthetic-controller\",\"role\":\"A\"},\"request\":{\"base\":\"7e9f7370583465361d1d1a64066ff3edd3a88d42\",\"evidence\":\"Synthetic-only pilot; no external worker or application writes were started.\",\"expectedVersion\":2,\"fenced\":true,\"id\":\"1810-pilot\",\"type\":\"reconcile\"}}",
+      "version": 3,
+      "type": "reconcile",
       "claimToken": null
     }
   ],
