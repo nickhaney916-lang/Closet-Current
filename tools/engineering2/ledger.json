@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": 3,
+  "version": 4,
   "release": "HOLD",
   "mode": "PILOT_ONLY",
   "tasks": [
@@ -14,16 +14,16 @@
         "tools/engineering2"
       ],
       "dependencies": [],
-      "state": "READY",
+      "state": "CLAIMED",
       "base": "7e9f7370583465361d1d1a64066ff3edd3a88d42",
       "acceptanceChecks": [
         "CAS stale write rejection",
         "recovery fencing"
       ],
       "generation": 1,
-      "owner": null,
-      "token": null,
-      "until": null,
+      "owner": "synthetic-worker-2",
+      "token": "pilot-token-2",
+      "until": 3000,
       "blocker": null,
       "recovery": {
         "formerOwner": "synthetic-worker-1",
@@ -59,6 +59,13 @@
       "version": 3,
       "type": "reconcile",
       "claimToken": null
+    },
+    {
+      "id": "pilot-claim-2",
+      "identity": "{\"principal\":{\"id\":\"synthetic-worker-2\",\"role\":\"B\"},\"request\":{\"base\":\"7e9f7370583465361d1d1a64066ff3edd3a88d42\",\"expectedVersion\":3,\"id\":\"1810-pilot\",\"token\":\"pilot-token-2\",\"type\":\"claim\",\"until\":3000}}",
+      "version": 4,
+      "type": "claim",
+      "claimToken": "pilot-token-2"
     }
   ],
   "inventory": [
