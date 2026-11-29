@@ -315,16 +315,33 @@ export async function commitDefaultAtomicM3({
  const plan=structuredClone(prepared);
  if(own(plan,'wearHistory')&&researchWearV6!==true)throw Error('Version 6 research authorization required.');
  return new Promise((resolve,reject)=>{
-  let tx,done=false;
-  const fail=error=>{if(done)return;done=true;try{tx?.abort();}catch{}reject(error);};
+  let tx,done=false,pendingError=null;
+  const fail=error=>{
+   if(done||pendingError)return;
+   pendingError=error;
+   if(!tx){done=true;reject(error);return;}
+   try{tx.abort();}catch{}
+  };
   try{
    assertLease();
    tx=ownerDB.transaction(['items','state'],'readwrite');
+   tx.oncomplete=()=>{
+    if(done)return;done=true;
+    if(pendingError){reject(Error('LEGACY_ATOMIC_COMMIT_REQUIRES_RELOAD',{cause:pendingError}));return;}
+    try{assertLease();resolve({committed:true,atomic:true,cloudDirty:true,
+     counts:plan.counts,releaseAuthorized:false});}
+    catch{reject(Error('LEGACY_ATOMIC_SESSION_REVOKED_AFTER_COMMIT_RELOAD'));}
+   };
+   tx.onerror=()=>fail(tx.error||Error('LEGACY_ATOMIC_TRANSACTION_FAILED'));
+   tx.onabort=()=>{
+    if(done)return;done=true;
+    reject(pendingError||tx.error||Error('LEGACY_ATOMIC_TRANSACTION_ROLLED_BACK'));
+   };
    const itemStore=tx.objectStore('items'),stateStore=tx.objectStore('state');
    const a=itemStore.getAll(),b=stateStore.getAll();
    let items,states;
    const stage=()=>{
-    if(!items||!states||done)return;
+    if(!items||!states||done||pendingError)return;
     try{
      assertLease();
      if(JSON.stringify({items,state:states})!==plan.expectedFingerprint)
@@ -347,14 +364,7 @@ export async function commitDefaultAtomicM3({
    b.onsuccess=()=>{states=b.result;stage();};
    a.onerror=()=>fail(a.error||Error('LEGACY_ATOMIC_ITEMS_READ_FAILED'));
    b.onerror=()=>fail(b.error||Error('LEGACY_ATOMIC_STATE_READ_FAILED'));
-   tx.oncomplete=()=>{
-    if(done)return;done=true;
-    try{assertLease();resolve({committed:true,atomic:true,cloudDirty:true,
-     counts:plan.counts,releaseAuthorized:false});}
-    catch{reject(Error('LEGACY_ATOMIC_SESSION_REVOKED_AFTER_COMMIT_RELOAD'));}
-   };
-   tx.onerror=()=>fail(tx.error||Error('LEGACY_ATOMIC_TRANSACTION_FAILED'));
-   tx.onabort=()=>fail(tx.error||Error('LEGACY_ATOMIC_TRANSACTION_ROLLED_BACK'));
+
   }catch(error){fail(error);}
  });
 }

@@ -2391,6 +2391,7 @@ $('import').onchange=async e=>{const file=e.target.files[0];e.target.value='';if
  try{importLease=ownerWardrobeMutationLease();}catch{return message('Sign in to import a private backup.');}
  const input=$('import');if(input?.disabled)return;
  if(input)input.disabled=true;
+ let reloadRequired=false;
  const assertImport=()=>{
   importLease.assertLease();
   // An authenticated principal alone is not enough: a private restore must
@@ -2399,6 +2400,11 @@ $('import').onchange=async e=>{const file=e.target.files[0];e.target.value='';if
    throw Error('Private wardrobe is locked; sign in again before importing.');
  };
  const importMessage=value=>{try{assertImport();message(value);}catch{}};
+ // A committed transaction with an uncertain view must fence every stale owner mutation.
+ const requireCommittedReload=()=>{
+  reloadRequired=true;
+  try{assertImport();window.closetAuth.lockForWardrobeRecovery();}catch{}
+ };
  try{const data=JSON.parse(await file.text());assertImport();
  if(new URLSearchParams(location.search).get('restoreAtomic01')==='research'){
    if(new URLSearchParams(location.search).get('nativeLossless04')!=='research'||
@@ -2569,8 +2575,8 @@ $('import').onchange=async e=>{const file=e.target.files[0];e.target.value='';if
   writes=operation.catch(()=>{});
   await operation;
   assertImport();
-  if(!researchWearV6)window.closetCloud?.changed?.();
   try{
+   if(!researchWearV6)window.closetCloud?.changed?.();
    if(typeof mission3ReloadOwnerCloudView!=='function')
     throw Error('Owner-private wardrobe refresh unavailable');
    await mission3ReloadOwnerCloudView(importLease,{queueUnreviewed:false});
@@ -2590,11 +2596,13 @@ $('import').onchange=async e=>{const file=e.target.files[0];e.target.value='';if
   }catch(error){
    // The atomic commit already succeeded; a stale UI refresh cannot undo
    // the import and must not falsely claim nothing was saved on this device.
-   assertImport();
-   importMessage(researchWearV6?'Research v6 backup committed. Reload My Closet and wear history to refresh the view.':'Backup imported atomically. Reload My Closet to refresh the view.');
+   requireCommittedReload();
   }
  }catch(err){
   const reason=String(err?.message||'');
+  if(reason==='LEGACY_ATOMIC_COMMIT_REQUIRES_RELOAD'||reason==='LEGACY_ATOMIC_SESSION_REVOKED_AFTER_COMMIT_RELOAD'){
+   requireCommittedReload();return;
+  }
   importMessage(reason==='LEGACY_ATOMIC_DUPLICATE_ORIGINAL_REQUIRES_OWNER_REVIEW'
    ?'This backup repeats an original photo already linked to a saved closet piece. Nothing was imported. Open My Closet to review the saved piece, and separately review any additional garment from that photo before trying again.'
    :reason==='LEGACY_ATOMIC_ORIGINAL_SHA_REQUIRED'
@@ -2603,7 +2611,7 @@ $('import').onchange=async e=>{const file=e.target.files[0];e.target.value='';if
    ?'This backup has conflicting verification checksums for one original photo. Nothing was imported. Re-export from the original signed-in closet without changing the photo or its receipts.'
    :reason||'Import failed.');
  }finally{
-  try{importLease.assertLease();if(input?.isConnected)input.disabled=false;}catch{}
+  try{importLease.assertLease();if(input?.isConnected&&!reloadRequired)input.disabled=false;}catch{}
  }};
 window.addEventListener('beforeunload',e=>{if(batch.length||busy){e.preventDefault();e.returnValue='';}});
 // Startup recovery is a display-only projection; never rewrite or delete

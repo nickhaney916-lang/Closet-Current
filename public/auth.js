@@ -37,6 +37,10 @@
   if(!locked&&session&&!stillCurrent())lockAccount();
   if(locked||!window.closetAuth.user?.id)throw Error('Account session ended');
  };
+ window.closetAuth.lockForWardrobeRecovery=()=>{
+  window.closetAuth.assertCurrent();lockAccount();
+  $('authStatus').textContent='A backup committed on this device but requires verification. Reload to reopen your private wardrobe before editing or syncing.';
+ };
  window.addEventListener('storage',event=>{
   if((event.key===STORE||event.key===null)&&session&&!stillCurrent())lockAccount();
  });

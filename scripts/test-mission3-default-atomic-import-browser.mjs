@@ -34,7 +34,7 @@ assert(largeOriginal.length>3_000_000&&largeOriginal.length<=11_200_000);
 const largePreview='data:image/jpeg;base64,'+(await sharp({create:{
  width:120,height:90,channels:3,background:{r:192,g:84,b:131}
 }}).jpeg().toBuffer()).toString('base64');
-const root=resolve('.'),pub=resolve('public'),
+const root=resolve('.'),pub=resolve('dist'),
  types={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript',
  '.css':'text/css','.json':'application/json','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{
@@ -57,15 +57,22 @@ try{
   for(const width of [320,390,430]){
    const ownerA='a'+width+'0000-0000-4000-8000-000000000000';
    const ownerB='b'+width+'0000-0000-4000-8000-000000000000';
-   const browser=await type.launch({headless:true,args:engine==='chromium'?['--no-sandbox']:[]});
+   const browser=await type.launch({headless:true,args:engine==='chromium'?['--no-sandbox']:[],executablePath:engine==='webkit'?process.env.A47_WEBKIT_EXECUTABLE:undefined});
    const context=await browser.newContext({viewport:{width,height:844},isMobile:true,
     hasTouch:true,serviceWorkers:'block'});
    const external=[];
    try{
-    await context.route('**/auth.js*',route=>route.fulfill({contentType:'text/javascript',body:
-     "window.closetAuth={user:{id:'"+ownerA+"'},ready:Promise.resolve(),getAccessToken:async()=>'synthetic',assertCurrent:()=>{}};document.getElementById('authGate').hidden=true;document.getElementById('appShell').hidden=false;"}));
-    await context.route('**/cloud-backup.js*',route=>route.fulfill({contentType:'text/javascript',body:
-     "window.closetCloud={start:async()=>({started:true}),beforeWrite:async()=>{},changed:()=>{window.__cloudLocalChanged=(window.__cloudLocalChanged||0)+1;}};"}));
+    const authBody="window.closetAuth={user:{id:'"+ownerA+"'},ready:Promise.resolve(),getAccessToken:async()=>'synthetic',assertCurrent:()=>{}};document.getElementById('authGate').hidden=true;document.getElementById('appShell').hidden=false;";
+    const cloudBody="window.closetCloud={start:async()=>({started:true}),beforeWrite:async()=>{},changed:()=>{window.__cloudLocalChanged=(window.__cloudLocalChanged||0)+1;}};";
+    const sha384=bytes=>'sha384-'+createHash('sha384').update(bytes).digest('base64');
+    let html=await readFile(resolve(pub,'index.html'),'utf8');
+    for(const [file,body] of [['auth.js',authBody],['cloud-backup.js',cloudBody]]){
+     const before=sha384(await readFile(resolve(pub,file)));
+     assert.ok(html.includes(before));
+     html=html.replaceAll(before,sha384(body));
+     await context.route('**/'+file+'*',route=>route.fulfill({contentType:'text/javascript',body}));
+    }
+    await context.route(origin+'/',route=>route.fulfill({contentType:'text/html',body:html}));
     await context.route('**/*',route=>{
      const url=new URL(route.request().url());
      if(['blob:','data:'].includes(url.protocol)||url.hostname==='127.0.0.1')return route.fallback();
@@ -229,14 +236,89 @@ try{
      rollback.items[0]={...rollback.items[0],id:'rollback-top',image:thirdJPEG};
      rollback.outfitBoard.current.slots.top='rollback-top';
      rollback.outfitBoard.saved[0].slots.top='rollback-top';
+     const readRollbackTrace=async rollback=>{
      const oldPut=IDBObjectStore.prototype.put;
-     IDBObjectStore.prototype.put=function(value,...rest){
-      if(value?.id==='outfit-board')throw Error('SYNTHETIC_ATOMIC_OUTFIT_WRITE_FAILURE');
-      return oldPut.call(this,value,...rest);
+     const queued=[];
+     const oldTransaction=IDBDatabase.prototype.transaction;
+     const terminalByTx=new WeakMap();
+     const terminalWait=new WeakMap();
+     IDBDatabase.prototype.transaction=function(...args){
+      const tx=oldTransaction.apply(this,args);
+      terminalWait.set(tx,new Promise(resolve=>{
+       tx.addEventListener('abort',()=>{terminalByTx.set(tx,'abort');resolve('abort');},{once:true});
+       tx.addEventListener('complete',()=>{terminalByTx.set(tx,'complete');resolve('complete');},{once:true});
+      }));
+      return tx;
      };
-     try{await select(rollback);}
-     finally{IDBObjectStore.prototype.put=oldPut;}
+     let faultTransaction;
+     let terminalAtSettlement=null;
+     let faultCount=0;
+     IDBObjectStore.prototype.put=function(value,...rest){
+      if(value?.id==='outfit-board'){
+       faultCount++;
+       faultTransaction=this.transaction;
+       throw Error('SYNTHETIC_ATOMIC_OUTFIT_WRITE_FAILURE');
+      }
+      const request=oldPut.call(this,value,...rest);
+      queued.push({id:value?.id,store:this.name,tx:this.transaction});
+      return request;
+     };
+     try{await select(rollback);terminalAtSettlement=terminalByTx.get(faultTransaction)??null;}
+     finally{IDBObjectStore.prototype.put=oldPut;IDBDatabase.prototype.transaction=oldTransaction;}
+      const terminal=faultTransaction?await terminalWait.get(faultTransaction):null;
+      return {faultCount,terminal,terminalAtSettlement,
+       queued:queued.filter(row=>row.tx===faultTransaction).map(({id,store})=>({id,store}))};
+     };
+     async function assertAsyncRollback({backup,select,idbRead,reopen}) {
+      const check=(ok,message)=>{if(!ok)throw Error(message);};
+      const before=JSON.stringify(await idbRead());
+      const oldPut=IDBObjectStore.prototype.put;
+      const oldTransaction=IDBDatabase.prototype.transaction;
+      const terminal=new WeakMap(), terminalWait=new WeakMap();
+      const queued=[];
+      let target, requestError=null, injections=0, terminalAtSettlement=null;
+      IDBDatabase.prototype.transaction=function(...args){
+       const tx=oldTransaction.apply(this,args);
+       terminalWait.set(tx,new Promise(resolve=>{
+        tx.addEventListener('abort',()=>{terminal.set(tx,'abort');resolve('abort');},{once:true});
+        tx.addEventListener('complete',()=>{terminal.set(tx,'complete');resolve('complete');},{once:true});
+       }));
+       return tx;
+      };
+      IDBObjectStore.prototype.put=function(value,...rest){
+       const request=oldPut.call(this,value,...rest);
+       queued.push({id:value?.id,store:this.name,tx:this.transaction});
+       if(this.name==='state'&&value?.id==='outfit-board'){
+        injections++;
+        target=this.transaction;
+        const failure=this.add({id:'looks'});
+        failure.addEventListener('error',()=>{requestError=failure.error?.name??null;},{once:true});
+       }
+       return request;
+      };
+      try{
+       await select(backup);
+       terminalAtSettlement=terminal.get(target)??null;
+      }finally{
+       IDBObjectStore.prototype.put=oldPut;
+       IDBDatabase.prototype.transaction=oldTransaction;
+      }
+      check(injections===1,'exactly one asynchronous failure must be injected');
+      check(queued.some(r=>r.tx===target&&r.store==='items'),'same transaction queued item writes');
+      check(queued.some(r=>r.tx===target&&r.store==='state'&&r.id==='looks'),'same transaction queued looks');
+      check(requestError==='ConstraintError','actual native request failed');
+      check(await terminalWait.get(target)==='abort','transaction must abort, not complete');
+      check(terminalAtSettlement==='abort','handler must settle after native abort');
+      check(JSON.stringify(await idbRead())===before,'fresh snapshot changed');
+      await reopen();
+      check(JSON.stringify(await idbRead())===before,'reopened snapshot changed');
+      return {injections,requestError,terminalAtSettlement,unchanged:true};
+     }
+     const rollbackTrace=await readRollbackTrace(rollback);
      const stagedRollbackUnchanged=JSON.stringify(await idbRead())===fingerprint;
+     db.close();db=await openDB();
+     const v3ReopenUnchanged=JSON.stringify(await idbRead())===fingerprint;
+     const asyncV3=await assertAsyncRollback({backup:rollback,select,idbRead,reopen:async()=>{db.close();db=await openDB();}});
 
      await select(makeBackup({badRef:true}));
      const badRefUnchanged=JSON.stringify(await idbRead())===fingerprint;
@@ -244,6 +326,10 @@ try{
      await select(makeBackup());
      const cancelledUnchanged=JSON.stringify(await idbRead())===fingerprint;
      window.confirm=()=>true;
+     await select(rollback);
+     const v3Retry=await idbRead();
+     const v3RetryOK=v3Retry.items.some(row=>row.id==='rollback-top'&&row.image===thirdJPEG)
+       &&v3Retry.state.some(row=>row.id==='outfit-board'&&row.current?.slots?.top==='rollback-top');
      const oldFile={size:5000,text:()=>new Promise(resolve=>{
       window.__resumeOldFile=()=>resolve(JSON.stringify(makeBackup()));
      })};
@@ -260,14 +346,32 @@ try{
      window.__resumeOldFile();
      await oldPending;
      const second=await idbRead();
+     const switchedCount=document.getElementById('closetCount').textContent;
+     const v5=structuredClone(rollback);
+     const savedId='10000000-0000-4000-8000-000000000005';
+     v5.version=5;v5.ownerId=ownerB;v5.items[0].ownerId=ownerB;
+     Object.assign(v5.outfitBoard.saved[0],{savedOutfitId:savedId,savedOutfitOwnerId:ownerB});
+     v5.outfitBoard.organization={version:1,favoriteGarmentIds:['rollback-top'],favoriteOutfitIds:[savedId],collections:[]};
+     const v5Trace=await readRollbackTrace(v5);
+     const v5FreshUnchanged=JSON.stringify(await idbRead())===JSON.stringify(second);
+     db.close();db=await openDB();
+     const v5ReopenedUnchanged=JSON.stringify(await idbRead())===JSON.stringify(second);
+     const asyncV5=await assertAsyncRollback({backup:v5,select,idbRead,reopen:async()=>{db.close();db=await openDB();}});
+     await select(v5);
+     const v5After=await idbRead();
+     const v5Board=v5After.state.find(row=>row.id==='outfit-board');
+     const v5Row=v5After.items.find(row=>row.id==='rollback-top');
+     const v5RetryOK=v5Row?.ownerId===ownerB&&v5Row.image===thirdJPEG&&
+       v5Board?.saved?.[0]?.savedOutfitId===savedId&&v5Board?.organization?.favoriteOutfitIds?.[0]===savedId;
      return {...outcome,largeAccepted,largeTamperedNoWrite,largePreviewTooBigDenied,
       largeWithoutReceiptDenied,largeConflictingReceiptsDenied,
       unverifiedAliasUnchanged,unverifiedAliasExplained,
       originalAliasUnchanged,originalAliasExplained,collidedUnchanged,duplicateIdsUnchanged,
       foreignUnchanged,unsavedBlocked,stagedRollbackUnchanged,
+      rollbackTrace,v3ReopenUnchanged,v3RetryOK,v5Trace,v5FreshUnchanged,v5ReopenedUnchanged,v5RetryOK,asyncV3,asyncV5,
       badRefUnchanged,cancelledUnchanged,
       afterAccountSwitch:second.items.map(x=>({id:x.id,ownerId:x.ownerId})),
-      currentOwner:window.closetAuth.user.id,currentScreenCount:document.getElementById('closetCount').textContent};
+      currentOwner:window.closetAuth.user.id,currentScreenCount:switchedCount};
     },{ownerA,ownerB,jpeg,differentJPEG,thirdJPEG,jpegSHA,
      largeOriginal:width===320?largeOriginal:null,largeSHA,largePreview});
     assert.deepEqual(result.mergedItems,[{id:'kept-original',ownerId:ownerA},{id:'new-top',ownerId:ownerA}]);
@@ -298,6 +402,26 @@ try{
     assert.equal(result.foreignUnchanged,true);
     assert.equal(result.unsavedBlocked,true);
     assert.equal(result.stagedRollbackUnchanged,true);
+    assert.equal(result.v3ReopenUnchanged,true);
+    assert.equal(result.v3RetryOK,true);
+    assert.equal(result.rollbackTrace.faultCount,1);
+    assert.ok(result.rollbackTrace.queued.some(row=>row.id==='rollback-top'&&row.store==='items'));
+    assert.ok(result.rollbackTrace.queued.some(row=>row.id==='looks'&&row.store==='state'));
+    assert.equal(result.rollbackTrace.terminal,'abort');
+    console.log(JSON.stringify({engine,width,...result.rollbackTrace,unchanged:result.stagedRollbackUnchanged}));
+    assert.equal(result.rollbackTrace.terminalAtSettlement,'abort');
+    console.log(JSON.stringify({engine,width,v5:result.v5Trace,fresh:result.v5FreshUnchanged,
+     reopened:result.v5ReopenedUnchanged,retry:result.v5RetryOK}));
+    assert.equal(result.v5Trace.faultCount,1);
+    assert.ok(result.v5Trace.queued.some(row=>row.id==='rollback-top'&&row.store==='items'));
+    assert.ok(result.v5Trace.queued.some(row=>row.id==='looks'&&row.store==='state'));
+    assert.equal(result.v5Trace.terminal,'abort');
+    assert.equal(result.v5Trace.terminalAtSettlement,'abort');
+    assert.equal(result.v5FreshUnchanged,true);
+    assert.equal(result.v5ReopenedUnchanged,true);
+    assert.equal(result.v5RetryOK,true);
+    assert.equal(result.asyncV3.terminalAtSettlement,'abort');
+    assert.equal(result.asyncV5.terminalAtSettlement,'abort');
     assert.equal(result.badRefUnchanged,true);
     assert.equal(result.cancelledUnchanged,true);
     assert.deepEqual(result.afterAccountSwitch,[{id:'only-B',ownerId:ownerB}]);
