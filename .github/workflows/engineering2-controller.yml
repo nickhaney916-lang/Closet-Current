@@ -21,3 +21,4 @@ jobs:
       - run: node tools/engineering2/controller-prototype.cjs
       - run: node tools/engineering2/durable-controller.test.cjs
       - run: node tools/engineering2/trusted-dispatcher.test.cjs
+      - run: node tools/engineering2/worker-process.test.cjs
