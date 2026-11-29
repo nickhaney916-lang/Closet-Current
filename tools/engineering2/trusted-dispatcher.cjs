@@ -45,12 +45,19 @@ function createDispatcher({registry,backend,clock}){
     const now=clock(),principal=authenticate(envelope,enrolled,now);
     if(!principal)return deny('unauthenticated');
     const cmd=envelope.command;
-    if(!cmd||cmd.id!=='1810-pilot'||typeof cmd.deliveryId!=='string'||!cmd.deliveryId||cmd.deliveryId.length>128||!sha(cmd.expectedHead)||!Number.isSafeInteger(cmd.expectedVersion)||!['claim','checkpoint','block','recover','publish'].includes(cmd.type))return deny('unsupported-pilot-command');
+    if(!cmd||cmd.id!=='1810-pilot'||typeof cmd.deliveryId!=='string'||!cmd.deliveryId||cmd.deliveryId.length>128||!sha(cmd.expectedHead)||!Number.isSafeInteger(cmd.expectedVersion)||!['claim','checkpoint','block','recover','publish','receipt-status'].includes(cmd.type))return deny('unsupported-pilot-command');
     // No reconcile, acceptance, deployment, merge, or external branch operations.
     let s;
     try{s=await backend.snapshot(BRANCH)}catch{return deny('read-failed')}
     if(!validSnapshot(s))return deny('invalid-snapshot');
     const digest=createHash('sha256').update(message(envelope)).digest('hex');
+    // An interrupted delivery may outlive its envelope. A fresh authenticated
+    // read-only lookup never authorizes a replay or resurrects an expired lease.
+    if(cmd.type==='receipt-status'){
+      if(typeof cmd.targetDeliveryId!=='string'||!cmd.targetDeliveryId||!/^[0-9a-f]{64}$/.test(cmd.targetDigest||''))return deny('invalid-receipt-query');
+      const receipt=s.ledger.receipts.find(x=>x.id===cmd.targetDeliveryId&&x.signedDigest===cmd.targetDigest&&x.signedKeyId===principal.keyId&&x.signedOwner===principal.id);
+      return receipt?{ok:true,version:receipt.version,type:receipt.type,head:s.head}:deny('receipt-not-found');
+    }
     const previous=s.ledger.receipts.find(x=>x.id===cmd.deliveryId);
     if(previous)return previous.signedDigest===digest?{ok:true,replay:true,version:previous.version}:deny('delivery-conflict');
     if(s.head!==cmd.expectedHead||s.ledger.version!==cmd.expectedVersion)return deny('stale-head-or-version');
@@ -58,7 +65,7 @@ function createDispatcher({registry,backend,clock}){
     if(cmd.type==='checkpoint'&&(cmd.head!==s.head||!s.ledger.receipts.some(x=>x.type==='publish'&&x.owner===principal.id&&x.generation===task.generation)))return deny('checkpoint-not-bound-to-publication');
     if(cmd.type==='publish'){
       if(principal.role!=='B'||task.state!=='CLAIMED'||task.owner!==principal.id||task.token!==cmd.token||task.generation!==cmd.generation||!positive(task.until)||clock()>=task.until||clock()>=envelope.expiresAt||cmd.base!==task.base||cmd.path!==OUTPUT||typeof cmd.content!=='string'||Buffer.byteLength(cmd.content)>4096)return deny('fenced-write-denied');
-      const next={...s.ledger,version:s.ledger.version+1,receipts:[...s.ledger.receipts,{id:cmd.deliveryId,signedDigest:digest,version:s.ledger.version+1,type:'publish',owner:principal.id,generation:task.generation,parent:s.head,outputSha256:createHash('sha256').update(cmd.content).digest('hex')}]};
+      const next={...s.ledger,version:s.ledger.version+1,receipts:[...s.ledger.receipts,{id:cmd.deliveryId,signedDigest:digest,signedKeyId:principal.keyId,signedOwner:principal.id,version:s.ledger.version+1,type:'publish',owner:principal.id,generation:task.generation,parent:s.head,outputSha256:createHash('sha256').update(cmd.content).digest('hex')}]};
       try{return await backend.publishChild({branch:BRANCH,expectedHead:s.head,files:{[LEDGER]:JSON.stringify(next,null,2)+'\n',[OUTPUT]:cmd.content},force:false})===true?{ok:true,version:next.version}:deny('lost-ref-race')}catch{return deny('uncertain-write-retry-same-envelope')}
     }
     // Legacy decision logic runs against a private snapshot; only this wrapper
@@ -66,7 +73,7 @@ function createDispatcher({registry,backend,clock}){
     let staged;
     const result=await execute({read:async()=>({ledger:s.ledger}),compareAndSet:async(_,next)=>{staged=next;return true}},cmd,principal,()=>now);
     if(!result.ok||!staged)return result.ok?deny('unsigned-legacy-receipt'):result;
-    staged.receipts=staged.receipts.map(x=>x.id===cmd.deliveryId?{...x,signedDigest:digest}:x);
+    staged.receipts=staged.receipts.map(x=>x.id===cmd.deliveryId?{...x,signedDigest:digest,signedKeyId:principal.keyId,signedOwner:principal.id}:x);
     if(clock()>=envelope.expiresAt)return deny('envelope-expired-before-write');
     if(['checkpoint','block'].includes(cmd.type)&&clock()>=task.until)return deny('lease-expired-before-write');
     try{return await backend.publishChild({branch:BRANCH,expectedHead:s.head,files:{[LEDGER]:JSON.stringify(staged,null,2)+'\n'},force:false})===true?{ok:true,version:staged.version}:deny('lost-ref-race')}catch{return deny('uncertain-write-retry-same-envelope')}
