@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": 4,
+  "version": 5,
   "release": "HOLD",
   "mode": "PILOT_ONLY",
   "tasks": [
@@ -14,23 +14,23 @@
         "tools/engineering2"
       ],
       "dependencies": [],
-      "state": "CLAIMED",
+      "state": "BLOCKED",
       "base": "7e9f7370583465361d1d1a64066ff3edd3a88d42",
       "acceptanceChecks": [
         "CAS stale write rejection",
         "recovery fencing"
       ],
-      "generation": 1,
-      "owner": "synthetic-worker-2",
-      "token": "pilot-token-2",
-      "until": 3000,
-      "blocker": null,
+      "generation": 2,
+      "owner": null,
+      "token": null,
+      "until": null,
+      "blocker": "expired-lease-reconciliation",
       "recovery": {
-        "formerOwner": "synthetic-worker-1",
-        "formerToken": "pilot-token-1",
-        "formerUntil": 2000,
-        "evidence": "Synthetic lease clock reached expiry; no application writes authorized.",
-        "at": 2000
+        "formerOwner": "synthetic-worker-2",
+        "formerToken": "pilot-token-2",
+        "formerUntil": 3000,
+        "evidence": "Synthetic pilot finished; quarantine on expiry pending next controlled test.",
+        "at": 3000
       },
       "reconciliation": {
         "evidence": "Synthetic-only pilot; no external worker or application writes were started.",
@@ -66,6 +66,13 @@
       "version": 4,
       "type": "claim",
       "claimToken": "pilot-token-2"
+    },
+    {
+      "id": "pilot-quarantine-final",
+      "identity": "{\"principal\":{\"id\":\"synthetic-controller\",\"role\":\"A\"},\"request\":{\"evidence\":\"Synthetic pilot finished; quarantine on expiry pending next controlled test.\",\"expectedVersion\":4,\"id\":\"1810-pilot\",\"type\":\"recover\"}}",
+      "version": 5,
+      "type": "recover",
+      "claimToken": null
     }
   ],
   "inventory": [
