@@ -1,0 +1,36 @@
+'use strict';
+const {execute,githubStore}=require('./durable-controller.cjs');
+async function test(execute,githubStore) {
+  const base="a".repeat(40), B={id:"worker-1",role:"B"}, C={id:"controller",role:"A"}, B2={id:"worker-2",role:"B"};
+  const initial={schema:1,version:0,mode:"PILOT_ONLY",release:"HOLD",receipts:[],tasks:[{id:"1810-pilot",role:"B",priority:0,scope:["tools/engineering2"],dependencies:[],state:"READY",base,generation:0}]};
+  let content=JSON.stringify(initial), sha="0".repeat(40), writes=0;
+  const make=()=>githubStore({readFile:async()=>({sha,content}),replaceFile:async(expected,next)=>{if(expected!==sha)return false;content=next;sha=(++writes).toString(16).padStart(40,"0");return true}});
+  const checks=[];const check=(n,v)=>{if(!v)throw Error(n);checks.push(n)};
+  const cmd={id:"1810-pilot",deliveryId:"claim1",type:"claim",expectedVersion:0,base,token:"t1",until:20};
+  const call=(c,p,now)=>execute(make(),c,p,()=>now);
+  const [a,b]=await Promise.all([call(cmd,B,10),call({...cmd,deliveryId:"other",token:"t2"},B2,10)]);
+  check("concurrent claims one winner",a.ok&&!b.ok&&writes===1);
+  check("restart reads persisted owner",JSON.parse((await make().read()).ledger?content:"{}").tasks[0].owner===B.id);
+  check("duplicate delivery no write",(await call(cmd,B,11)).replay&&writes===1);
+  check("duplicate identifier different request rejected",!(await call({...cmd,token:"changed"},B,11)).ok);
+  const cp={id:cmd.id,deliveryId:"cp",type:"checkpoint",expectedVersion:1,token:"t1",base,head:base,evidence:"fixture"};
+  check("expired checkpoint rejected",!(await call(cp,B,20)).ok);
+  const recover={id:cmd.id,deliveryId:"recover",type:"recover",expectedVersion:1,evidence:"fixture only"};
+  check("premature recovery denied",!(await call(recover,C,19)).ok);
+  check("worker recovery denied",!(await call(recover,B,20)).ok);
+  check("expired lease quarantined",(await call(recover,C,20)).ok&&JSON.parse(content).tasks[0].state==="BLOCKED");
+  const re={id:cmd.id,deliveryId:"reconcile",type:"reconcile",expectedVersion:2,base,evidence:"fixture only"};
+  check("blocked claim denied",!(await call({...cmd,expectedVersion:2,deliveryId:"blocked",token:"t2",until:40},B2,21)).ok);
+  check("unfenced requeue denied",!(await call(re,C,21)).ok);
+  check("wrong base denied",!(await call({...re,fenced:true,base:"b".repeat(40)},C,21)).ok);
+  check("synthetic reconciliation",(await call({...re,fenced:true},C,21)).ok);
+  check("old token cannot be reused",!(await call({...cmd,expectedVersion:3,deliveryId:"reuse",until:40},B2,22)).ok);
+  check("new owner claims",(await call({...cmd,expectedVersion:3,deliveryId:"claim2",token:"t2",until:40},B2,22)).ok);
+  check("stale owner denied",!(await call({...cp,expectedVersion:4},B,23)).ok);
+  check("merge denied",!(await call({id:cmd.id,deliveryId:"merge",type:"merge",expectedVersion:4},C,23)).ok);
+  check("HOLD remains",JSON.parse(content).release==="HOLD");
+  check("unverified acceptance denied",!(await call({id:cmd.id,deliveryId:"accept",type:"accept",expectedVersion:4}, {id:"qa",role:"D"},23)).ok);
+  return checks;
+}
+module.exports={test};
+if(require.main===module)test(execute,githubStore).then(x=>console.log(x.length+' checks passed')).catch(e=>{console.error(e);process.exitCode=1;});
