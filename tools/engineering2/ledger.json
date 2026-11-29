@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "version": 0,
+  "release": "HOLD",
+  "mode": "PILOT_ONLY",
+  "tasks": [
+    {
+      "id": "1810-pilot",
+      "journey": "Engineering interruption recovery",
+      "priority": 0,
+      "reason": "Validate controller only",
+      "role": "B",
+      "scope": [
+        "tools/engineering2"
+      ],
+      "dependencies": [],
+      "state": "READY",
+      "base": "7e9f7370583465361d1d1a64066ff3edd3a88d42",
+      "acceptanceChecks": [
+        "CAS stale write rejection",
+        "recovery fencing"
+      ],
+      "generation": 0
+    }
+  ],
+  "receipts": [],
+  "inventory": [
+    {
+      "role": "A",
+      "issue": 1054,
+      "checkpoint": "7251794523",
+      "ownership": "controller only; exact prior worker checkpoint UNKNOWN"
+    },
+    {
+      "role": "B",
+      "ownership": "existing application owners retained; exact checkpoint UNKNOWN"
+    },
+    {
+      "role": "C",
+      "ownership": "existing 3D owners retained; exact checkpoint UNKNOWN"
+    },
+    {
+      "role": "D",
+      "issue": 1805,
+      "head": "ea3136b7ac568d22d833e7e574529ef3fc37162c",
+      "checkpoint": "7251730526",
+      "remaining": "permanent JPEG correction and native queued-write rollback; CI receipt UNKNOWN"
+    }
+  ]
+}
