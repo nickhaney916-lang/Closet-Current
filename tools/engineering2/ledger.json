@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": 5,
+  "version": 6,
   "release": "HOLD",
   "mode": "PILOT_ONLY",
   "tasks": [
@@ -73,6 +73,19 @@
       "version": 5,
       "type": "recover",
       "claimToken": null
+    },
+    {
+      "id": "atomic-ref-pilot-winner",
+      "type": "atomic-ref-audit",
+      "version": 6,
+      "parent": "2053c0e6189ce12d5256bbb507b959a98d580d0a",
+      "scope": "synthetic pilot only",
+      "output": "#1810 controlled atomic ref pilot: winner\nNo real application task, no release action.\n",
+      "ci": {
+        "runId": 46233789717,
+        "head": "2053c0e6189ce12d5256bbb507b959a98d580d0a",
+        "attempt": 1
+      }
     }
   ],
   "inventory": [
