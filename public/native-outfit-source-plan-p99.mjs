@@ -91,7 +91,8 @@ function fingerprint(item){
   item?.itemType,item?.color,item?.colorSource,item?.ownerReviewed,
   item?.userAdjusted,item?.sourcePhotoOriginal,item?.sourceHashVerified,
   item?.singleGarmentVerified,item?.sourceSHA256,item?.originalPhoto?.sha256,
-  item?.originalPhoto?.image,item?.segmentHint?.cutoutSHA256,
+  item?.originalPhoto?.image,item?.image,item?.segmentHint?.cutoutImage,
+  item?.segmentHint?.cutoutSHA256,item?.cutoutSHA256!==undefined,item?.cutoutSHA256,
   item?.segmentHint?.originalSHA256,item?.segmentHint?.clipped,
   item?.segmentHint?.ownerReviewedInstance,item?.segmentHint?.verified,
   item?.outfitSourceId,item?.possibleDuplicate,item?.requiresOwnershipConfirmation
@@ -111,6 +112,8 @@ function confirmed(row,item,ownerId){
     item.segmentHint?.ownerReviewedInstance!==true||
     item.segmentHint?.originalSHA256!==item.sourceSHA256||
     !SHA.test(item.segmentHint?.cutoutSHA256||'')||
+    (item.cutoutSHA256!==undefined&&item.cutoutSHA256!==item.segmentHint.cutoutSHA256)||
+    item.segmentHint.cutoutSHA256===item.sourceSHA256||
     typeof item.outfitSourceId!=='string'||!item.outfitSourceId))
   issue('multi-garment segment needs owner-confirmed original/cutout proof');
 }
@@ -147,7 +150,13 @@ export async function preflightOwnedOutfit1054({getSession,readOwnerItems,cleanB
  const byId=new Map(records.map(item=>[item.id,item]));
  const rows=new Map(index.entries.map(row=>[row.id,row]));
  const pinned=[];
+ const initial=new Map(raw.map(([,id])=>[id,fingerprint(byId.get(id))]));
+ const assertSelected=()=>{
+  for(const [id,stamp] of initial)if(fingerprint(byId.get(id))!==stamp)
+   issue('saved garment changed during source verification');
+ };
  for(const [slot,id] of raw){
+  assertSelected();
   const item=byId.get(id),row=rows.get(id);
   if(!item||!row||!row.slotIds.includes(slot))
    issue('missing or incompatible owned garment');
@@ -158,9 +167,10 @@ export async function preflightOwnedOutfit1054({getSession,readOwnerItems,cleanB
   const actual=await digestBytes(bytes);
   assertLive(getSession,begin);
   assertBoard();
+  assertSelected();
   if(actual!==item.sourceSHA256)issue('original JPEG SHA does not match saved source');
   pinned.push(Object.freeze({slot,itemId:id,sourceSHA256:actual,
-   fingerprint:fingerprint(item)}));
+   fingerprint:initial.get(id)}));
  }
  const fresh=await readOwnerItems();
  assertLive(getSession,begin);
