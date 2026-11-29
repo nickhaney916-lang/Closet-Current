@@ -1,0 +1,182 @@
+{
+  "recognition-category-color": {
+    "owner": 1172,
+    "method": "human-review",
+    "scope": "Independent labels for 50+ licensed phone photos; category and primary color acceptance, coverage, subgroup errors and owner correction; apply controller quality thresholds.",
+    "cases": [
+      "category",
+      "color",
+      "coverage",
+      "correction"
+    ]
+  },
+  "multi-garment-generalization": {
+    "owner": 1172,
+    "method": "human-review",
+    "scope": "Independent instance/mask witnesses across overlapping and flat-lay scenes; review missed and spurious garments.",
+    "cases": [
+      "overlap",
+      "flat-lay",
+      "masks",
+      "false-positives"
+    ]
+  },
+  "end-to-end-consumer": {
+    "owner": 1805,
+    "method": "physical-phone",
+    "scope": "Witness capture, reviewed save, styling, source-derived viewer and recovery on both platforms.",
+    "cases": [
+      "android-chrome",
+      "iphone-safari"
+    ]
+  },
+  "signed-account-rls": {
+    "owner": 190,
+    "method": "hosted",
+    "scope": "Protected staging access, genuine signed sessions, private database, photo storage and backup isolation; approved synthetic accounts.",
+    "cases": [
+      "access",
+      "jwt",
+      "database",
+      "storage",
+      "backup"
+    ]
+  },
+  "physical-phones": {
+    "owner": 1225,
+    "method": "physical-phone",
+    "scope": "Execute existing 42-case device plan across actual Android Chrome and iPhone Safari with device/OS/browser versions, capture, interruption and recovery.",
+    "cases": [
+      "android-chrome",
+      "iphone-safari"
+    ]
+  },
+  "real-email": {
+    "owner": 190,
+    "method": "hosted",
+    "scope": "Verify approved external test inbox, confirmation, sender, allowed redirects and reset.",
+    "cases": [
+      "confirmation",
+      "sender",
+      "redirect",
+      "reset"
+    ]
+  },
+  "privacy-deletion": {
+    "owner": 255,
+    "method": "human-review",
+    "scope": "Controller review of minors' data minimization, operator, consent, privacy terms and verified account/data deletion.",
+    "cases": [
+      "minimization",
+      "consent",
+      "operator",
+      "terms",
+      "deletion"
+    ]
+  },
+  "photorealistic-source-3d": {
+    "owner": 1173,
+    "method": "human-review",
+    "scope": "Match original pixels to garments on both anatomical bodies; independently review front, side, rear, rotation, layering and collision.",
+    "cases": [
+      "male",
+      "female",
+      "source-texture",
+      "rotation",
+      "front",
+      "side",
+      "rear",
+      "layers",
+      "collision"
+    ]
+  },
+  "independent-release-signoff": {
+    "owner": 255,
+    "method": "controller",
+    "scope": "Explicit controller decision on this exact package, authorized audience, pilot scope and rollback.",
+    "cases": [
+      "pilot-only",
+      "rollback"
+    ]
+  },
+  "original-cutout": {
+    "owner": 1805,
+    "method": "built-browser",
+    "scope": "Verify original SHA against bytes, reviewed cutout/hash/display binding and P99/index legacy and conflicting aliases.",
+    "cases": [
+      "jpeg-bytes",
+      "cutout-bytes",
+      "display-binding",
+      "P99",
+      "index",
+      "legacy"
+    ]
+  },
+  "owner-backup": {
+    "owner": 1799,
+    "method": "built-browser",
+    "scope": "Ordinary v3 and v5 restore/re-export with paired/singleton images, stable identity, stale refresh, owner switch, offline and clear.",
+    "cases": [
+      "v3",
+      "v5",
+      "pair",
+      "singleton",
+      "stale-refresh",
+      "owner-switch",
+      "offline"
+    ]
+  },
+  "outfit-fallback": {
+    "owner": 1805,
+    "method": "built-browser",
+    "scope": "Three saved outfits, one-piece swap, dress/layer rules and truthful source-pixel 2D after mask/viewer failure.",
+    "cases": [
+      "three-outfits",
+      "swap",
+      "layers",
+      "source-pixels",
+      "fallback"
+    ]
+  },
+  "integrated-ci": {
+    "owner": 1452,
+    "method": "built-browser",
+    "scope": "Full regression and frozen mandatory checks on the candidate with both browser engines at each width; attach per-job counts and screenshots.",
+    "cases": [
+      "full-regression",
+      "frozen-checks",
+      "chromium-320",
+      "chromium-390",
+      "chromium-430",
+      "webkit-320",
+      "webkit-390",
+      "webkit-430"
+    ]
+  },
+  "four-owner-local": {
+    "owner": 1692,
+    "method": "local-backend",
+    "scope": "Four disposable signed owners, independent reload, private closet, original photo and backup; verify rejection and session revocation.",
+    "cases": [
+      "four-owners",
+      "reload",
+      "database",
+      "storage",
+      "restore",
+      "revocation"
+    ]
+  },
+  "safe-feedback": {
+    "owner": 1690,
+    "method": "built-browser",
+    "scope": "Troubleshooting preview, explicit export/cancel, no private data, clear on owner switch, offline.",
+    "cases": [
+      "preview",
+      "export",
+      "cancel",
+      "redaction",
+      "switch",
+      "offline"
+    ]
+  }
+}

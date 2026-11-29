@@ -1,0 +1,324 @@
+{
+  "candidate": {
+    "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+    "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+    "artifact": null
+  },
+  "gates": [
+    {
+      "id": "recognition-category-color",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 1172,
+      "scope": "Independent labels for 50+ licensed phone photos; category and primary color acceptance, coverage, subgroup errors and owner correction; apply controller quality thresholds.",
+      "method": "human-review",
+      "environment": null,
+      "status": "BLOCKED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/1172",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "multi-garment-generalization",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 1172,
+      "scope": "Independent instance/mask witnesses across overlapping and flat-lay scenes; review missed and spurious garments.",
+      "method": "human-review",
+      "environment": null,
+      "status": "BLOCKED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/1172",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "end-to-end-consumer",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 1805,
+      "scope": "Witness capture, reviewed save, styling, source-derived viewer and recovery on both platforms.",
+      "method": "physical-phone",
+      "environment": null,
+      "status": "BLOCKED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/1805",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "signed-account-rls",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 190,
+      "scope": "Protected staging access, genuine signed sessions, private database, photo storage and backup isolation; approved synthetic accounts.",
+      "method": "hosted",
+      "environment": null,
+      "status": "BLOCKED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/190",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "physical-phones",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 1225,
+      "scope": "Execute existing 42-case device plan across actual Android Chrome and iPhone Safari with device/OS/browser versions, capture, interruption and recovery.",
+      "method": "physical-phone",
+      "environment": null,
+      "status": "BLOCKED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/1225",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "real-email",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 190,
+      "scope": "Verify approved external test inbox, confirmation, sender, allowed redirects and reset.",
+      "method": "hosted",
+      "environment": null,
+      "status": "BLOCKED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/190",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "privacy-deletion",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 255,
+      "scope": "Controller review of minors' data minimization, operator, consent, privacy terms and verified account/data deletion.",
+      "method": "human-review",
+      "environment": null,
+      "status": "BLOCKED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/255",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "photorealistic-source-3d",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 1173,
+      "scope": "Match original pixels to garments on both anatomical bodies; independently review front, side, rear, rotation, layering and collision.",
+      "method": "human-review",
+      "environment": null,
+      "status": "BLOCKED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/1173",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "independent-release-signoff",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 255,
+      "scope": "Explicit controller decision on this exact package, authorized audience, pilot scope and rollback.",
+      "method": "controller",
+      "environment": null,
+      "status": "BLOCKED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/255",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "original-cutout",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 1805,
+      "scope": "Verify original SHA against bytes, reviewed cutout/hash/display binding and P99/index legacy and conflicting aliases.",
+      "method": "built-browser",
+      "environment": null,
+      "status": "FAIL",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/1805",
+      "observations": [
+        {
+          "method": "extracted-source",
+          "environment": "Chromium standalone functions, 3 widths",
+          "passed": 21,
+          "total": 42,
+          "url": "https://github.com/nickhaney916-lang/Closet-Current/issues/1805#issuecomment-7248704705"
+        },
+        {
+          "method": "extracted-source",
+          "environment": "V8 index preview",
+          "passed": 3,
+          "total": 10,
+          "url": "https://github.com/nickhaney916-lang/Closet-Current/issues/1805#issuecomment-7249735313"
+        }
+      ],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "owner-backup",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 1799,
+      "scope": "Ordinary v3 and v5 restore/re-export with paired/singleton images, stable identity, stale refresh, owner switch, offline and clear.",
+      "method": "built-browser",
+      "environment": null,
+      "status": "FAIL",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/1799",
+      "observations": [
+        {
+          "method": "extracted-source",
+          "environment": "V8 paired preflight",
+          "passed": 4,
+          "total": 6,
+          "url": "https://github.com/nickhaney916-lang/Closet-Current/issues/1805#issuecomment-7249945659"
+        },
+        {
+          "method": "extracted-source",
+          "environment": "V8 v5 exporter",
+          "passed": 5,
+          "total": 10,
+          "url": "https://github.com/nickhaney916-lang/Closet-Current/issues/1805#issuecomment-7249937744"
+        },
+        {
+          "method": "extracted-source",
+          "environment": "V8 deferred index reads",
+          "passed": 2,
+          "total": 6,
+          "url": "https://github.com/nickhaney916-lang/Closet-Current/issues/1805#issuecomment-7249942114"
+        }
+      ],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "outfit-fallback",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 1805,
+      "scope": "Three saved outfits, one-piece swap, dress/layer rules and truthful source-pixel 2D after mask/viewer failure.",
+      "method": "built-browser",
+      "environment": null,
+      "status": "NOT TESTED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/1805",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "integrated-ci",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 1452,
+      "scope": "Full regression and frozen mandatory checks on the candidate with both browser engines at each width; attach per-job counts and screenshots.",
+      "method": "built-browser",
+      "environment": null,
+      "status": "BLOCKED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/1452",
+      "observations": [
+        {
+          "method": "synthetic",
+          "environment": "Actions simulate job",
+          "passed": 1,
+          "total": 1,
+          "url": "https://github.com/nickhaney916-lang/Closet-Current/actions/runs/46191285235/job/141122395607"
+        }
+      ],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "four-owner-local",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 1692,
+      "scope": "Four disposable signed owners, independent reload, private closet, original photo and backup; verify rejection and session revocation.",
+      "method": "local-backend",
+      "environment": null,
+      "status": "BLOCKED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/1692",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    },
+    {
+      "id": "safe-feedback",
+      "sha": "4b48ba5230c737d913227a71263368d08c540ec9",
+      "tree": "7542b7bfe5972586f3ffdbe6e8f6f86c67791a49",
+      "owner": 1690,
+      "scope": "Troubleshooting preview, explicit export/cancel, no private data, clear on owner switch, offline.",
+      "method": "built-browser",
+      "environment": null,
+      "status": "NOT TESTED",
+      "source": "https://github.com/nickhaney916-lang/Closet-Current/issues/1690",
+      "observations": [],
+      "acceptanceCounts": {
+        "passed": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "receipt": null
+    }
+  ]
+}
