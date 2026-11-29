@@ -55,8 +55,9 @@ function createDispatcher({registry,backend,clock}){
     if(previous)return previous.signedDigest===digest?{ok:true,replay:true,version:previous.version}:deny('delivery-conflict');
     if(s.head!==cmd.expectedHead||s.ledger.version!==cmd.expectedVersion)return deny('stale-head-or-version');
     const task=s.ledger.tasks[0];
+    if(cmd.type==='checkpoint'&&(cmd.head!==s.head||!s.ledger.receipts.some(x=>x.type==='publish'&&x.owner===principal.id&&x.generation===task.generation)))return deny('checkpoint-not-bound-to-publication');
     if(cmd.type==='publish'){
-      if(principal.role!=='B'||task.state!=='CLAIMED'||task.owner!==principal.id||task.token!==cmd.token||task.generation!==cmd.generation||!positive(task.until)||clock()>=task.until||cmd.base!==task.base||cmd.path!==OUTPUT||typeof cmd.content!=='string'||Buffer.byteLength(cmd.content)>4096)return deny('fenced-write-denied');
+      if(principal.role!=='B'||task.state!=='CLAIMED'||task.owner!==principal.id||task.token!==cmd.token||task.generation!==cmd.generation||!positive(task.until)||clock()>=task.until||clock()>=envelope.expiresAt||cmd.base!==task.base||cmd.path!==OUTPUT||typeof cmd.content!=='string'||Buffer.byteLength(cmd.content)>4096)return deny('fenced-write-denied');
       const next={...s.ledger,version:s.ledger.version+1,receipts:[...s.ledger.receipts,{id:cmd.deliveryId,signedDigest:digest,version:s.ledger.version+1,type:'publish',owner:principal.id,generation:task.generation,parent:s.head,outputSha256:createHash('sha256').update(cmd.content).digest('hex')}]};
       try{return await backend.publishChild({branch:BRANCH,expectedHead:s.head,files:{[LEDGER]:JSON.stringify(next,null,2)+'\n',[OUTPUT]:cmd.content},force:false})===true?{ok:true,version:next.version}:deny('lost-ref-race')}catch{return deny('uncertain-write-retry-same-envelope')}
     }
@@ -76,7 +77,11 @@ function createDispatcher({registry,backend,clock}){
 // Reduced connector summaries lacking these fields intentionally fail closed.
 async function verifyCI({github,policy,head,runId}){
   try{
-    if(!sha(head)||!positive(runId)||!positive(policy?.repositoryId)||!positive(policy?.pr)||!positive(policy?.workflowId)||!Array.isArray(policy?.jobs)||!policy.jobs.length||new Set(policy.jobs.map(x=>x.name)).size!==policy.jobs.length)return deny('invalid-ci-policy');
+    if(!sha(head)||!positive(runId)||!positive(policy?.repositoryId)||!positive(policy?.pr)||!positive(policy?.workflowId)||!sha(policy?.workflowBlob)||!Array.isArray(policy?.jobs)||!policy.jobs.length||new Set(policy.jobs.map(x=>x.name)).size!==policy.jobs.length)return deny('invalid-ci-policy');
+    const pr=await github.getPR(REPO,policy.pr);
+    if(pr.number!==policy.pr||pr.head?.sha!==head||pr.head?.repo?.id!==policy.repositoryId||pr.base?.repo?.id!==policy.repositoryId||pr.state!=='open')return deny('current-pr-not-bound');
+    const wf=await github.getFile(REPO,'.github/workflows/engineering2-controller.yml',head);
+    if(wf.sha!==policy.workflowBlob)return deny('workflow-source-not-pinned');
     const run=await github.getRun(REPO,runId);
     if(run.id!==runId||run.repository?.id!==policy.repositoryId||run.head_repository?.id!==policy.repositoryId||run.head_sha!==head||run.workflow_id!==policy.workflowId||run.event!=='pull_request'||run.status!=='completed'||run.conclusion!=='success'||!positive(run.run_attempt)||!run.pull_requests?.some(p=>p.number===policy.pr&&p.head?.sha===head&&p.head?.repo?.id===policy.repositoryId))return deny('run-not-bound');
     const jobs=await github.getJobs(REPO,runId,run.run_attempt);
