@@ -35,11 +35,13 @@ async function main(){
  check('quarantine no further writes',!(await dispatch(signed('b',{...publish,deliveryId:'blocked'}))).ok);
  check('release action denied',!(await dispatch(signed('a',{type:'merge',deliveryId:'merge'}))).ok&&ledger.release==='HOLD');
  check('untrusted reconciliation denied',!(await dispatch(signed('a',{type:'reconcile',deliveryId:'reconcile'}))).ok);
- const policy={repositoryId:1416163088,pr:1811,workflowId:434371696,jobs:[{name:'protocol',steps:['tests']}]};
+ const policy={repositoryId:1416163088,pr:1811,workflowId:434371696,workflowBlob:'f'.repeat(40),jobs:[{name:'protocol',steps:['tests']}]};
  const run={id:5,repository:{id:policy.repositoryId},head_repository:{id:policy.repositoryId},head_sha:head,workflow_id:policy.workflowId,event:'pull_request',status:'completed',conclusion:'success',run_attempt:2,pull_requests:[{number:1811,head:{sha:head,repo:{id:policy.repositoryId}}}]};
  const job={id:6,name:'protocol',run_id:5,run_attempt:2,head_sha:head,status:'completed',conclusion:'success',steps:[{name:'tests',status:'completed',conclusion:'success'}]};
- const ci=(r=run,j=[job])=>verifyCI({github:{getRun:async()=>r,getJobs:async()=>j},policy,head,runId:5});
+ const ci=(r=run,j=[job],workflowBlob=policy.workflowBlob,prHead=head)=>verifyCI({github:{getPR:async()=>({number:1811,state:'open',head:{sha:prHead,repo:{id:policy.repositoryId}},base:{repo:{id:policy.repositoryId}}}),getFile:async()=>({sha:workflowBlob}),getRun:async()=>r,getJobs:async()=>j},policy,head,runId:5});
  check('exact independent CI receipt',(await ci()).ok);
+ check('changed workflow denied',!(await ci(run,[job],base)).ok);
+ check('stale PR head denied',!(await ci(run,[job],policy.workflowBlob,base)).ok);
  check('foreign head denied',!(await ci({...run,head_sha:base})).ok);
  check('wrong workflow denied',!(await ci({...run,workflow_id:1})).ok);
  check('wrong repository denied',!(await ci({...run,repository:{id:1}})).ok);
