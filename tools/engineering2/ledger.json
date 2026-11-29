@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": 1,
+  "version": 2,
   "release": "HOLD",
   "mode": "PILOT_ONLY",
   "tasks": [
@@ -14,16 +14,24 @@
         "tools/engineering2"
       ],
       "dependencies": [],
-      "state": "CLAIMED",
+      "state": "BLOCKED",
       "base": "7e9f7370583465361d1d1a64066ff3edd3a88d42",
       "acceptanceChecks": [
         "CAS stale write rejection",
         "recovery fencing"
       ],
-      "generation": 0,
-      "owner": "synthetic-worker-1",
-      "token": "pilot-token-1",
-      "until": 2000
+      "generation": 1,
+      "owner": null,
+      "token": null,
+      "until": null,
+      "blocker": "expired-lease-reconciliation",
+      "recovery": {
+        "formerOwner": "synthetic-worker-1",
+        "formerToken": "pilot-token-1",
+        "formerUntil": 2000,
+        "evidence": "Synthetic lease clock reached expiry; no application writes authorized.",
+        "at": 2000
+      }
     }
   ],
   "receipts": [
@@ -33,6 +41,13 @@
       "version": 1,
       "type": "claim",
       "claimToken": "pilot-token-1"
+    },
+    {
+      "id": "pilot-recover-1",
+      "identity": "{\"principal\":{\"id\":\"synthetic-controller\",\"role\":\"A\"},\"request\":{\"evidence\":\"Synthetic lease clock reached expiry; no application writes authorized.\",\"expectedVersion\":1,\"id\":\"1810-pilot\",\"type\":\"recover\"}}",
+      "version": 2,
+      "type": "recover",
+      "claimToken": null
     }
   ],
   "inventory": [
