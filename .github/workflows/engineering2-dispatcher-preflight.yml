@@ -1,0 +1,84 @@
+name: Engineering 2.0 dispatcher read-only preflight
+on:
+  push:
+    branches:
+      - research/engineering2-controller-HOLD
+    paths:
+      - '.github/workflows/engineering2-dispatcher-preflight.yml'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: engineering2-dispatcher-preflight
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.repository == 'nickhaney916-lang/Closet-Current' && github.ref == 'refs/heads/research/engineering2-controller-HOLD'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: closet-current-dispatcher
+    steps:
+      - name: Verify dedicated app with scoped read-only token
+        env:
+          DISPATCHER_KEY: ${{ secrets.DISPATCHER_APP_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, subprocess, time, urllib.request, urllib.error
+          APP=5975130
+          INSTALL=187047122
+          REPO=1416163088
+          NAME='nickhaney916-lang/Closet-Current'
+          def require(ok, label):
+              if not ok:
+                  raise RuntimeError(label)
+          def b64(data):
+              return base64.urlsafe_b64encode(data).rstrip(b'=')
+          def api(method, path, auth, body=None):
+              req=urllib.request.Request('https://api.github.com'+path,
+                  data=None if body is None else json.dumps(body).encode(),
+                  headers={'Authorization':'Bearer '+auth,'Accept':'application/vnd.github+json',
+                           'X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'},
+                  method=method)
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self,*args,**kwargs): return None
+              try:
+                  with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as resp:
+                      raw=resp.read()
+                      return json.loads(raw) if raw else None
+              except urllib.error.HTTPError as exc:
+                  raise RuntimeError('GitHub API '+method+' '+path+' HTTP '+str(exc.code)) from None
+          key=os.environ.pop('DISPATCHER_KEY','')
+          require(key.startswith('-----BEGIN ') and 'PRIVATE KEY-----' in key,'Missing or invalid PEM secret')
+          now=int(time.time())
+          message=b64(b'{"alg":"RS256","typ":"JWT"}')+b'.'+b64(json.dumps({'iat':now-60,'exp':now+480,'iss':str(APP)}).encode())
+          import tempfile
+          with tempfile.TemporaryFile() as keyfile:
+              keyfile.write(key.encode()); keyfile.seek(0)
+              key=''
+              signature=subprocess.run(['openssl','dgst','-sha256','-sign','/proc/self/fd/'+str(keyfile.fileno())],
+                  input=message,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                  pass_fds=(keyfile.fileno(),),check=True).stdout
+          jwt=(message+b'.'+b64(signature)).decode()
+          require(api('GET','/app',jwt)['id']==APP,'Unexpected app identity')
+          install=api('GET','/app/installations/'+str(INSTALL),jwt)
+          require(install['app_id']==APP and install['repository_selection']=='selected' and not install.get('suspended_at'),'Wrong installation or repository selection')
+          require(install['account']['login']==NAME.split('/')[0],'Unexpected installation account')
+          allowed={'contents','metadata','actions','pull_requests'}
+          perms=install['permissions']
+          require(set(perms)<=allowed and perms.get('contents')=='write' and perms.get('metadata')=='read' and all(perms.get(k,'read')=='read' for k in ('actions','pull_requests')),'Unexpected installation permissions')
+          issued=api('POST','/app/installations/'+str(INSTALL)+'/access_tokens',jwt,{'repository_ids':[REPO],'permissions':{'contents':'read'}})
+          token=issued['token']
+          jwt=''
+          try:
+              p=issued['permissions']
+              require(p.get('contents')=='read' and set(p)<= {'contents','metadata'} and all(v=='read' for v in p.values()),'Token is not restricted to read only')
+              visible=api('GET','/installation/repositories?per_page=100',token)
+              require(visible['total_count']==1 and len(visible['repositories'])==1 and visible['repositories'][0]['id']==REPO and visible['repositories'][0]['full_name']==NAME,'Unexpected scoped token repository')
+              ref=api('GET','/repos/'+NAME+'/git/ref/heads/research/engineering2-controller-HOLD',token)
+              require(ref['ref']=='refs/heads/research/engineering2-controller-HOLD','Unexpected ref')
+              require(ref['object']['sha']==os.environ['GITHUB_SHA'],'Controller head differs from approved run')
+              head=ref['object']['sha']
+          finally:
+              api('DELETE','/installation/token',token)
+          print('READ_ONLY_PREFLIGHT_OK app='+str(APP)+' installation='+str(INSTALL)+' repo='+str(REPO)+' head='+head+' token_revoked=true')
+          PY

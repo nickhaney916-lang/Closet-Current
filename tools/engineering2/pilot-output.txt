@@ -1,0 +1,2 @@
+#1810 controlled atomic ref pilot: winner
+No real application task, no release action.
