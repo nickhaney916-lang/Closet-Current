@@ -66,10 +66,22 @@ jobs:
           test "$(git -C adopted rev-parse HEAD)" = 4d6707271af689941169cb9baa9a6867eefdab5c
           test "$(git -C adopted rev-parse HEAD^)" = c3753f13b8d5d2a31607b39a22502226cd9dca58
           test "$(git -C adopted rev-parse 'HEAD^{tree}')" = f8a78d0953e0f22aa7cb1f9ced79248c822c1b71
-          src=(public scripts/build.mjs scripts/test-camera-to-closet-79-browser.mjs benchmark/fixtures/commons-0002.jpg benchmark/locked-photo-sources.json)
+          # The admitted camera harness opts into INDEX-02 and INDEX-04.
+          # Materialize only their tracked runtime imports from the pinned app commit.
+          index_inputs=(
+            research/wardrobe-index-02/mobile-index-app.mjs
+            research/wardrobe-index-01/owner-wardrobe-index.mjs
+            research/index-04/verified-saved-recognition.mjs
+            research/index-03/recognition-index-gate.mjs
+          )
+          src=(public scripts/build.mjs scripts/test-camera-to-closet-79-browser.mjs benchmark/fixtures/commons-0002.jpg benchmark/locked-photo-sources.json "${index_inputs[@]}")
           # Reject links and submodules before materializing the narrow test tree.
           git -C adopted ls-tree -r HEAD -- "${src[@]}" | awk '$1!="100644" && $1!="100755" {bad=1} END {exit (NR==0 || bad)}'
           git -C adopted archive HEAD -- "${src[@]}" | tar -x -C "$w/app"
+          test "$(git hash-object "$w/app/${index_inputs[0]}")" = 49542662732dc9965c2ab8945712f113a9efcfe8
+          test "$(git hash-object "$w/app/${index_inputs[1]}")" = 5719f83828c119f5210687640cd760ef468f9930
+          test "$(git hash-object "$w/app/${index_inputs[2]}")" = 99798b97d0872f94fbffeb7b5b6426c8cf8b2951
+          test "$(git hash-object "$w/app/${index_inputs[3]}")" = f96e4be21e80cc190dd7c24d5c3617aa641ce3ba
           test "$(git hash-object "$w/app/scripts/build.mjs")" = e03c7f9c034a9ca80e83c6577d8865fe9bb3e11c
           test "$(git hash-object "$w/app/benchmark/locked-photo-sources.json")" = 5af9b4412e861d6cb6c638e4a414aedcb813f16e
           printf '%s  %s\n' fef606d6ed7354a2238f1bcc2584942747ca6fa4a2b16b2e9eec21f639d10667 "$w/app/benchmark/fixtures/commons-0002.jpg" | sha256sum -c --status -
