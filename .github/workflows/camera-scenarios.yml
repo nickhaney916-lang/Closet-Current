@@ -33,7 +33,7 @@ jobs:
           test "$(uname -m)" = x86_64
           expected="$(printf '%s\n' .github/workflows/camera-scenarios.yml package-lock.json package.json runner-preflight.mjs.txt | LC_ALL=C sort)"
           test "$(git ls-files | LC_ALL=C sort)" = "$expected"
-          printf '%s  %s\n' 655cbb4de3a11318698d1eba3c946e561d96f19b5c03f6ecf2c17e841db151f9 runner-preflight.mjs.txt d37ab6316a31d90666ea16fd9b39ff788373eb0ada1a03f46eb13dafaa5cc355 package-lock.json 36514a12a0cb6a7007e144e76dca600b60d146303f8202417f34f2658a7e3680 package.json | sha256sum -c --status -
+          printf '%s  %s\n' 010d25dc75d57b6daed7f28bd2ba876631b770e6bc99cbe894b4428425fd242f runner-preflight.mjs.txt d37ab6316a31d90666ea16fd9b39ff788373eb0ada1a03f46eb13dafaa5cc355 package-lock.json 36514a12a0cb6a7007e144e76dca600b60d146303f8202417f34f2658a7e3680 package.json | sha256sum -c --status -
           w="$(mktemp -d)"
           trap 'rm -rf -- "$w"' EXIT
           uid="$(id -u)"
@@ -57,12 +57,43 @@ jobs:
           # Drop privileges and supplementary groups before touching browser code.
           # This does not edit host sysctls, AppArmor, or browser sandbox settings.
           if ! /usr/bin/sudo -n /usr/bin/unshare --net -- /bin/bash -ec '
+            echo QUALIFY_STAGE=LOOPBACK_SETUP >&2
             /usr/sbin/ip link set dev lo up
+            echo QUALIFY_STAGE=DROP_PRIVILEGES_OR_PROBE_START >&2
             exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
               /usr/bin/env -i HOME="$3/home" PATH="$4:/usr/bin:/bin" PLAYWRIGHT_BROWSERS_PATH="$3/browsers" \
               /usr/bin/timeout 90 "$5" "$3/runner-preflight.mjs" --qualification-only
           ' _ "$uid" "$gid" "$w" "$node_dir" "$node_bin" >receipt.json 2>probe.log; then
-            echo "HOLD: required isolated browser qualification was not proven."
+            stage="$(python3 - 2>/dev/null <<'HOLD_STAGE'
+          import re
+          from pathlib import Path
+          allowed = {
+              'LOOPBACK_SETUP', 'DROP_PRIVILEGES_OR_PROBE_START', 'PROBE_START',
+              'NODE_OR_USER', 'NETWORK_SCOPE', 'PLAYWRIGHT_LOAD', 'LOOPBACK_BIND',
+              'CHROMIUM_START', 'CHROMIUM_VERSION', 'CHROMIUM_LOOPBACK',
+              'CHROMIUM_CDP', 'CHROMIUM_FLAGS', 'CHROMIUM_PROCESS_INVENTORY',
+              'CHROMIUM_KERNEL_EVIDENCE', 'WEBKIT_START', 'WEBKIT_VERSION',
+              'WEBKIT_LOOPBACK', 'CLEANUP',
+          }
+          stage = 'NAMESPACE_ENTRY'
+          log = Path('probe.log')
+          if log.is_file():
+              with log.open('rb') as f:
+                  f.seek(max(0, log.stat().st_size - 32768))
+                  for line in f.read(32768).splitlines():
+                      match = re.fullmatch(rb'QUALIFY_STAGE=([A-Z_]+)', line)
+                      if match:
+                          candidate = match.group(1).decode('ascii')
+                          if candidate in allowed:
+                              stage = candidate
+          print(stage)
+          HOLD_STAGE
+            )" || stage=DIAGNOSTIC_UNAVAILABLE
+            case "$stage" in
+              NAMESPACE_ENTRY|LOOPBACK_SETUP|DROP_PRIVILEGES_OR_PROBE_START|PROBE_START|NODE_OR_USER|NETWORK_SCOPE|PLAYWRIGHT_LOAD|LOOPBACK_BIND|CHROMIUM_START|CHROMIUM_VERSION|CHROMIUM_LOOPBACK|CHROMIUM_CDP|CHROMIUM_FLAGS|CHROMIUM_PROCESS_INVENTORY|CHROMIUM_KERNEL_EVIDENCE|WEBKIT_START|WEBKIT_VERSION|WEBKIT_LOOPBACK|CLEANUP|DIAGNOSTIC_UNAVAILABLE) ;;
+              *) stage=DIAGNOSTIC_UNAVAILABLE ;;
+            esac
+            printf 'HOLD: runner qualification stopped at stage %s.\n' "$stage"
             exit 78
           fi
           python3 - <<'READ_RECEIPT'

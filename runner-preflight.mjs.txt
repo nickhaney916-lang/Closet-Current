@@ -6,6 +6,7 @@ import {once} from 'node:events';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
 
+let stage = 'PROBE_START';
 const hold = () => { throw new Error('Runner qualification condition not proven'); };
 export function verifyKernel(browserStatus, rendererStatuses) {
   const field = (s, k) => {
@@ -40,8 +41,10 @@ export function verifyFlags(args) {
 }
 
 function verifyIsolation() {
+  stage = 'NODE_OR_USER';
   if (process.platform !== 'linux' || !process.getuid?.() ||
       process.version !== 'v22.23.1') hold();
+  stage = 'NETWORK_SCOPE';
   const ifaces = Object.values(networkInterfaces()).flat().filter(Boolean);
   if (!ifaces.length || ifaces.some(entry => !entry.internal)) hold();
 }
@@ -57,22 +60,30 @@ async function simplePage(browser, url) {
 async function qualify() {
   if (process.argv.length !== 3 || process.argv[2] !== '--qualification-only') hold();
   verifyIsolation();
+  stage = 'PLAYWRIGHT_LOAD';
   const {chromium, webkit} = await import('playwright');
+  stage = 'LOOPBACK_BIND';
   const server = createServer((_req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.end('<!doctype html><main>runner qualification</main>');
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  let cr, wk;
+  let cr, wk, reachedEnd = false;
   try {
     const u = 'http://127.0.0.1:' + server.address().port;
+    stage = 'CHROMIUM_START';
     cr = await chromium.launch({headless:true,chromiumSandbox:true,
       args:['--disable-dev-shm-usage'],timeout:10000});
+    stage = 'CHROMIUM_VERSION';
     if (cr.version() !== '141.0.7390.37') hold();
+    stage = 'CHROMIUM_LOOPBACK';
     await simplePage(cr, u);
+    stage = 'CHROMIUM_CDP';
     const cdp = await cr.newBrowserCDPSession();
+    stage = 'CHROMIUM_FLAGS';
     verifyFlags((await cdp.send('Browser.getBrowserCommandLine')).arguments);
+    stage = 'CHROMIUM_PROCESS_INVENTORY';
     const {processInfo} = await cdp.send('SystemInfo.getProcessInfo');
     const parent = processInfo.filter(x => x.type === 'browser');
     // Chrome's browser-level CDP API reports process type as a string.
@@ -82,12 +93,18 @@ async function qualify() {
       if (!Number.isSafeInteger(x.id) || x.id < 2) hold();
       return readFile('/proc/' + x.id + '/status', 'utf8');
     };
+    stage = 'CHROMIUM_KERNEL_EVIDENCE';
     verifyKernel(await status(parent[0]), await Promise.all(renderers.map(status)));
+    stage = 'WEBKIT_START';
     wk = await webkit.launch({headless:true,args:[],timeout:10000});
+    stage = 'WEBKIT_VERSION';
     if (wk.version() !== '26.0') hold();
+    stage = 'WEBKIT_LOOPBACK';
     await simplePage(wk, u);
     verifyIsolation();
+    reachedEnd = true;
   } finally {
+    if (reachedEnd) stage = 'CLEANUP';
     const closed = await Promise.allSettled([cr?.close(), wk?.close()]);
     await new Promise((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
     if (closed.some(result => result.status !== 'fulfilled')) hold();
@@ -101,7 +118,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       chromium:'141.0.7390.37', chromiumSandboxEvidence:true, webkit:'26.0',
       loopbackOnly:true}));
   } catch {
-    console.error('HOLD: required runner isolation, browser versions, or sandbox evidence not proven.');
+    console.error('QUALIFY_STAGE=' + stage);
     process.exitCode = 78;
   }
 }
