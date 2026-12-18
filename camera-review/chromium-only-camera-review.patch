@@ -1,0 +1,36 @@
+--- a/scripts/test-camera-to-closet-79-browser.mjs
++++ b/scripts/test-camera-to-closet-79-browser.mjs
+@@ -9,6 +9,11 @@
+ import {createHash} from 'node:crypto';
+ import {chromium,webkit} from 'playwright';
+ import sharp from 'sharp';
++const flags=process.argv.slice(2);
++const chromiumOnly=flags.length===1 && flags[0]==='--chromium-only';
++assert.ok(flags.length===0 || chromiumOnly,'unexpected camera test scope');
++const widths=[320,390,430];
++const engines=chromiumOnly ? [['chromium',chromium]] : [['chromium',chromium],['webkit',webkit]];
+ const root=resolve('.');
+ const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.jpg':'image/jpeg'};
+ const server=createServer(async(req,res)=>{
+@@ -119,10 +124,10 @@
+ }
+ let results=[],errors=[],outbound=[];
+ try{
+- for(const [name,engine]of [['chromium',chromium],['webkit',webkit]]){
++ for(const [name,engine]of engines){
+   const browser=await engine.launch(name==='chromium'?{headless:true,chromiumSandbox:true,args:['--disable-dev-shm-usage']}:{headless:true,args:[]});
+   try{
+-   for(const width of [320,390,430]){
++   for(const width of widths){
+     const context=await browser.newContext({viewport:{width,height:890},
+      deviceScaleFactor:1,isMobile:true,hasTouch:true,serviceWorkers:'block'});
+     try{
+@@ -391,6 +396,8 @@
+  }
+  assert.equal(outbound.length,0,'no unapproved off-host requests');
+  assert.equal(errors.length,0,'browser exceptions: '+errors.join(' | '));
++ assert.deepEqual(results.map(({engine,width})=>[engine,width]),
++  engines.flatMap(([engine])=>widths.map(width=>[engine,width])),'exact selected camera lanes');
+  const report={verdict:'PASS',results,errors,outbound,productionDeployed:false,
+   physicalAndroidTested:false,physicalIphoneTested:false,
+   simulationDisclosure:{nativeCameraPicker:true,authentication:true,garmentRecognitionWorkers:true,

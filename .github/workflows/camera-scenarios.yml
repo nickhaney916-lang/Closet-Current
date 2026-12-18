@@ -1,23 +1,30 @@
-name: Closet Current runner qualification only
+name: Closet Current Chromium camera evidence
 on: workflow_dispatch
 permissions:
   contents: read
 concurrency:
-  group: closet-current-runner-qualification-only
+  group: closet-current-chromium-camera-evidence
   cancel-in-progress: false
 jobs:
-  qualify:
+  chromium-camera:
     if: github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1
     runs-on: ubuntu-22.04
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Check out the exact adopted app without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 4d6707271af689941169cb9baa9a6867eefdab5c
+          path: adopted
+          fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22.23.1'
-      - name: Qualify pinned browsers without app code
+      - name: Verify, qualify and run the isolated Chromium camera checks
         shell: bash
         run: |
           set -euo pipefail
@@ -33,9 +40,18 @@ jobs:
           test "$(uname -m)" = x86_64
           grep -Fxq 'ID=ubuntu' /etc/os-release
           grep -Fxq 'VERSION_ID="22.04"' /etc/os-release
-          expected="$(printf '%s\n' .github/workflows/camera-scenarios.yml package-lock.json package.json runner-preflight.mjs.txt | LC_ALL=C sort)"
+          expected="$(printf '%s\n' .github/workflows/camera-scenarios.yml camera-review/chromium-camera-receipt-review.py camera-review/chromium-only-camera-review.patch camera-review/first.patch camera-review/run-camera.sh camera-review/second.patch package-lock.json package.json runner-preflight.mjs.txt | LC_ALL=C sort)"
           test "$(git ls-files | LC_ALL=C sort)" = "$expected"
-          printf '%s  %s\n' 97a677ff85e966b13aea233242571a34abdcb7862991f897f9f34de4a8c8b3ab runner-preflight.mjs.txt d37ab6316a31d90666ea16fd9b39ff788373eb0ada1a03f46eb13dafaa5cc355 package-lock.json 36514a12a0cb6a7007e144e76dca600b60d146303f8202417f34f2658a7e3680 package.json | sha256sum -c --status -
+          sha256sum -c --status <<'EXACT_CI_INPUTS'
+          e0f7e47b6f7c24a6500cd3e724a6cd9882761028ca322584c821b203502ae8cc  camera-review/chromium-camera-receipt-review.py
+          76a41c83094754d5575dee019dbed05d115765ea96a01649f6775d48d8c8ead1  camera-review/chromium-only-camera-review.patch
+          18f39ec9b30f514370e1504c6d5bbd6eb2e2df4946a594df691ab0fb412e5cd7  camera-review/first.patch
+          037f852a4820dee1fd99ca5dedcd7b8443f73cb6a7bb71cb3fb70dd472bf6558  camera-review/run-camera.sh
+          28b4032cf248a21f5186fd574839b9ba40187127cd8657c65aabce0494ba1bd3  camera-review/second.patch
+          6339f0ffe745ceb3a19a569dda0ada2848a62cab67079d3283eeacda82a67a6a  package-lock.json
+          e14cadf7a678e0174592796ddab93162969328d52da17ee13c6502854a35ce9e  package.json
+          97a677ff85e966b13aea233242571a34abdcb7862991f897f9f34de4a8c8b3ab  runner-preflight.mjs.txt
+          EXACT_CI_INPUTS
           w="$(mktemp -d)"
           trap 'rm -rf -- "$w"' EXIT
           uid="$(id -u)"
@@ -45,9 +61,29 @@ jobs:
           node_dir="$(dirname "$node_bin")"
           cp package.json package-lock.json "$w/"
           cp runner-preflight.mjs.txt "$w/runner-preflight.mjs"
-          mkdir "$w/home"
+          cp camera-review/run-camera.sh camera-review/chromium-camera-receipt-review.py "$w/"
+          mkdir "$w/home" "$w/app"
+          test "$(git -C adopted rev-parse HEAD)" = 4d6707271af689941169cb9baa9a6867eefdab5c
+          test "$(git -C adopted rev-parse HEAD^)" = c3753f13b8d5d2a31607b39a22502226cd9dca58
+          test "$(git -C adopted rev-parse 'HEAD^{tree}')" = f8a78d0953e0f22aa7cb1f9ced79248c822c1b71
+          src=(public scripts/build.mjs scripts/test-camera-to-closet-79-browser.mjs benchmark/fixtures/commons-0002.jpg benchmark/locked-photo-sources.json)
+          # Reject links and submodules before materializing the narrow test tree.
+          git -C adopted ls-tree -r HEAD -- "${src[@]}" | awk '$1!="100644" && $1!="100755" {bad=1} END {exit (NR==0 || bad)}'
+          git -C adopted archive HEAD -- "${src[@]}" | tar -x -C "$w/app"
+          test "$(git hash-object "$w/app/scripts/build.mjs")" = e03c7f9c034a9ca80e83c6577d8865fe9bb3e11c
+          test "$(git hash-object "$w/app/benchmark/locked-photo-sources.json")" = 5af9b4412e861d6cb6c638e4a414aedcb813f16e
+          printf '%s  %s\n' fef606d6ed7354a2238f1bcc2584942747ca6fa4a2b16b2e9eec21f639d10667 "$w/app/benchmark/fixtures/commons-0002.jpg" | sha256sum -c --status -
+          ci="$PWD/camera-review"
+          p=scripts/test-camera-to-closet-79-browser.mjs
+          test "$(git hash-object "$w/app/$p")" = 56a5404d584d691c98bb435edab679883a9d74b6
+          ( cd "$w/app"; git apply --check "$ci/first.patch"; git apply "$ci/first.patch" )
+          test "$(git hash-object "$w/app/$p")" = 3758f4a17ddcb423bfb1e0e8ecdfd39c3d661e43
+          ( cd "$w/app"; git apply --check "$ci/second.patch"; git apply "$ci/second.patch" )
+          test "$(git hash-object "$w/app/$p")" = 28e6e405a72a34eab06a2fb81598a8cbb738f755
+          ( cd "$w/app"; git apply --check "$ci/chromium-only-camera-review.patch"; git apply "$ci/chromium-only-camera-review.patch" )
+          test "$(git hash-object "$w/app/$p")" = 1a04502740496a527fb5288c4287402b75bca394
           cd "$w"
-          if ! env -i HOME="$w/home" PATH="$node_dir:/usr/bin:/bin" npm ci --ignore-scripts --omit=optional --no-audit --no-fund >prepare.log 2>&1; then
+          if ! env -i HOME="$w/home" PATH="$node_dir:/usr/bin:/bin" npm ci --ignore-scripts --include=optional --no-audit --no-fund --registry=https://registry.npmjs.org/ >prepare.log 2>&1; then
             echo "HOLD: pinned package setup failed."
             exit 78
           fi
@@ -76,59 +112,34 @@ jobs:
             echo "HOLD: exact Chromium archive setup did not verify."
             exit 78
           fi
-          # sudo only creates a fresh network namespace and enables its loopback.
-          # Drop privileges and supplementary groups before touching browser code.
-          # This does not edit host sysctls, AppArmor, or browser sandbox settings.
+          # Create one fresh loopback-only namespace. Enable only lo as root,
+          # then permanently drop privilege before any browser or app code.
           if ! /usr/bin/sudo -n /usr/bin/unshare --net -- /bin/bash -ec '
-            echo QUALIFY_STAGE=LOOPBACK_SETUP >&2
             /usr/sbin/ip link set dev lo up
-            echo QUALIFY_STAGE=DROP_PRIVILEGES_OR_PROBE_START >&2
             exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
               /usr/bin/env -i HOME="$3/home" PATH="$4:/usr/bin:/bin" PLAYWRIGHT_BROWSERS_PATH="$3/browsers" \
-              /usr/bin/timeout 90 "$5" "$3/runner-preflight.mjs" --qualification-only
-          ' _ "$uid" "$gid" "$w" "$node_dir" "$node_bin" >receipt.json 2>probe.log; then
-            stage="$(python3 - 2>/dev/null <<'HOLD_STAGE'
-          import re
-          from pathlib import Path
-          allowed = {
-              'LOOPBACK_SETUP', 'DROP_PRIVILEGES_OR_PROBE_START', 'PROBE_START',
-              'NODE_OR_USER', 'NETWORK_SCOPE', 'PLAYWRIGHT_LOAD', 'LOOPBACK_BIND',
-              'CHROMIUM_START', 'CHROMIUM_VERSION', 'CHROMIUM_LOOPBACK',
-              'CHROMIUM_START_MISSING_LIBRARY', 'CHROMIUM_START_SANDBOX_REFUSAL', 'CHROMIUM_START_UNKNOWN',
-              'CHROMIUM_CDP', 'CHROMIUM_FLAGS', 'CHROMIUM_PROCESS_INVENTORY',
-              'CHROMIUM_KERNEL_EVIDENCE', 'CLEANUP',
-          }
-          stage = 'NAMESPACE_ENTRY'
-          log = Path('probe.log')
-          if log.is_file():
-              with log.open('rb') as f:
-                  f.seek(max(0, log.stat().st_size - 32768))
-                  for line in f.read(32768).splitlines():
-                      match = re.fullmatch(rb'QUALIFY_STAGE=([A-Z_]+)', line)
-                      if match:
-                          candidate = match.group(1).decode('ascii')
-                          if candidate in allowed:
-                              stage = candidate
-          print(stage)
-          HOLD_STAGE
-            )" || stage=DIAGNOSTIC_UNAVAILABLE
-            case "$stage" in
-              NAMESPACE_ENTRY|LOOPBACK_SETUP|DROP_PRIVILEGES_OR_PROBE_START|PROBE_START|NODE_OR_USER|NETWORK_SCOPE|PLAYWRIGHT_LOAD|LOOPBACK_BIND|CHROMIUM_START|CHROMIUM_START_MISSING_LIBRARY|CHROMIUM_START_SANDBOX_REFUSAL|CHROMIUM_START_UNKNOWN|CHROMIUM_VERSION|CHROMIUM_LOOPBACK|CHROMIUM_CDP|CHROMIUM_FLAGS|CHROMIUM_PROCESS_INVENTORY|CHROMIUM_KERNEL_EVIDENCE|CLEANUP|DIAGNOSTIC_UNAVAILABLE) ;;
-              *) stage=DIAGNOSTIC_UNAVAILABLE ;;
-            esac
-            printf 'HOLD: runner qualification stopped at stage %s.\n' "$stage"
+              /bin/bash "$3/run-camera.sh" "$3" "$5"
+          ' _ "$uid" "$gid" "$w" "$node_dir" "$node_bin" >execution.log 2>stage.log; then
+            stage=NOT_CONFIRMED
+            for candidate in CHROMIUM_PREFLIGHT EXACT_NATIVE_DEPENDENCIES EXACT_APP_BUILD CHROMIUM_CAMERA RECEIPT_VERIFICATION; do
+              if grep -Fxq "CAMERA_STAGE=$candidate" stage.log; then stage="$candidate"; fi
+            done
+            printf 'HOLD: camera job stopped at %s. No pass receipt.\n' "$stage"
             exit 78
           fi
-          python3 - <<'READ_RECEIPT'
+          grep -Fxq CAMERA_STAGE=SUCCESS stage.log
+          python3 - <<'CAMERA_RECEIPT'
           import json
           from pathlib import Path
-          p=Path('receipt.json')
-          assert p.stat().st_size < 4096
-          got=json.loads(p.read_bytes())
-          expected={'qualificationOnly':True,'appTestsRun':0,
-                    'chromium':'141.0.7390.37','chromiumSandboxEvidence':True,
-                    'scope':'chromium-only','loopbackOnly':True}
-          assert type(got) is dict and got == expected
-          assert all(type(got[k]) is type(v) for k,v in expected.items())
-          print(json.dumps(expected,separators=(',',':')))
-          READ_RECEIPT
+          p=Path('camera-receipt.json')
+          assert 0 < p.stat().st_size < 4096
+          r=json.loads(p.read_bytes())
+          expected={'scope':'synthetic-camera-only','nativeReleaseCredit':False,
+                    'report_shape':'verified','lanes':[{'engine':'chromium','width':w} for w in (320,390,430)]}
+          assert r == expected and r['nativeReleaseCredit'] is False
+          print(json.dumps({'app':'4d6707271af689941169cb9baa9a6867eefdab5c',
+                            'sourceUnderTest':'adopted-public-source',
+                            'distManifestVerifiedSeparately':True,
+                            'sameJobLoopbackSandboxPreflight':True,
+                            **expected},separators=(',',':')))
+          CAMERA_RECEIPT

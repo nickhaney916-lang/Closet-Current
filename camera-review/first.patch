@@ -1,0 +1,23 @@
+diff --git a/scripts/test-camera-to-closet-79-browser.mjs b/scripts/test-camera-to-closet-79-browser.mjs
+index 56a5404d..3758f4a1 100644
+--- a/scripts/test-camera-to-closet-79-browser.mjs
++++ b/scripts/test-camera-to-closet-79-browser.mjs
+@@ -291,7 +291,17 @@ try{
+      assert.equal(await page.locator('dialog.photo-adjust[open]').count(),1,
+       'failed tampered input remains reviewable without silent close');
+      await page.screenshot({path:out+'/'+name+'-'+width+'-10-source-tamper-refused.png',fullPage:true});
+-     await page.locator('dialog.photo-adjust button').filter({hasText:'Cancel'}).click();
++     const discardPrompt=page.waitForEvent('dialog').then(async prompt=>{
++      const details={type:prompt.type(),message:prompt.message()};
++      await prompt.accept();
++      return details;
++     });
++     await page.locator('dialog.photo-adjust').getByRole('button',{name:'Cancel',exact:true}).click();
++     assert.deepEqual(await discardPrompt,
++      {type:'confirm',message:'Discard your unsaved clothing changes?'});
++     await page.locator('dialog.photo-adjust[open]').waitFor({state:'hidden'});
++     assert.equal(await page.evaluate(async()=>(await readAll()).length),1,
++      'discarding a refused edit must preserve the saved wardrobe');
+      // Failed video.play and interrupted visibility must stop tracks, restore
+      // controls and leave saved wardrobe untouched.
+      await page.evaluate(()=>{switchView('scan');setCaptureMode('single');

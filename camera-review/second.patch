@@ -1,0 +1,12 @@
+diff --git a/scripts/test-camera-to-closet-79-browser.mjs b/scripts/test-camera-to-closet-79-browser.mjs
+--- a/scripts/test-camera-to-closet-79-browser.mjs
++++ b/scripts/test-camera-to-closet-79-browser.mjs
+@@ -120,7 +120,7 @@
+ let results=[],errors=[],outbound=[];
+ try{
+  for(const [name,engine]of [['chromium',chromium],['webkit',webkit]]){
+-  const browser=await engine.launch({headless:true,args:name==='chromium'?['--disable-dev-shm-usage']:[]});
++  const browser=await engine.launch(name==='chromium'?{headless:true,chromiumSandbox:true,args:['--disable-dev-shm-usage']}:{headless:true,args:[]});
+   try{
+    for(const width of [320,390,430]){
+     const context=await browser.newContext({viewport:{width,height:890},
