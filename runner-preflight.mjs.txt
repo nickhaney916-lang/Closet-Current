@@ -40,6 +40,37 @@ export function verifyFlags(args) {
   if (args.some(arg => disallowed.has(arg.split('=', 1)[0]))) hold();
 }
 
+// Classify only bounded Chromium launch stderr in Playwright's browser-log
+// envelope. This is a diagnostic label, never a qualification bypass.
+export function classifyChromiumStart(message) {
+  const unknown = 'CHROMIUM_START_UNKNOWN';
+  if (typeof message !== 'string' || message.length > 32768) return unknown;
+  const lines = message.split(/\r?\n/);
+  if (lines.length > 256) return unknown;
+  const callLog = lines.findIndex(line => line.trim() === 'Call log:');
+  const startup = callLog < 0 ? lines : lines.slice(0, callLog);
+  const header = startup.findIndex(line => line.trim() === 'Browser logs:');
+  const reasons = new Set();
+  // Playwright 1.56.1 replaces known Chromium sandbox startup logs with its
+  // own fixed banner. Accept the anchored banner plus its fixed title block,
+  // but do not infer why the sandbox could not initialize.
+  if (startup.some((line, i) =>
+    line.trim() === 'Chromium sandboxing failed!' &&
+    /^={16,64}$/.test(startup[i + 1]?.trim() ?? '') &&
+    startup[i + 2]?.trim() === 'To avoid the sandboxing issue, do either of the following:'))
+    reasons.add('CHROMIUM_START_SANDBOX_REFUSAL');
+  for (const line of header < 0 ? [] : startup.slice(header + 1)) {
+    if (line.length > 4096) continue;
+    const stderr = /^\[pid=[1-9]\d{0,9}\]\[err\] (.+)$/.exec(line)?.[1];
+    if (!stderr) continue;
+    if (/^(?:[^:\r\n]{1,1024}\/)?chrome-headless-shell: error while loading shared libraries: [A-Za-z0-9_.+-]{1,180}: cannot open shared object file: No such file or directory$/.test(stderr))
+      reasons.add('CHROMIUM_START_MISSING_LIBRARY');
+    if (/^\[[^\]\r\n]{1,180}FATAL[^\]\r\n]{0,100}:(?:content\/browser\/zygote_host\/)?zygote_host_impl_linux\.cc:\d{1,4}\] No usable sandbox!(?: |$)/.test(stderr))
+      reasons.add('CHROMIUM_START_SANDBOX_REFUSAL');
+  }
+  return reasons.size === 1 ? reasons.values().next().value : unknown;
+}
+
 function verifyIsolation() {
   stage = 'NODE_OR_USER';
   if (process.platform !== 'linux' || !process.getuid?.() ||
@@ -73,8 +104,13 @@ async function qualify() {
   try {
     const u = 'http://127.0.0.1:' + server.address().port;
     stage = 'CHROMIUM_START';
-    cr = await chromium.launch({headless:true,chromiumSandbox:true,
-      args:['--disable-dev-shm-usage'],timeout:10000});
+    try {
+      cr = await chromium.launch({headless:true,chromiumSandbox:true,
+        args:['--disable-dev-shm-usage'],timeout:10000});
+    } catch (error) {
+      stage = classifyChromiumStart(error instanceof Error ? error.message : null);
+      throw error;
+    }
     stage = 'CHROMIUM_VERSION';
     if (cr.version() !== '141.0.7390.37') hold();
     stage = 'CHROMIUM_LOOPBACK';
