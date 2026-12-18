@@ -1,0 +1,107 @@
+// Review-only disposable Linux runner qualification; no Closet Current application traffic.
+import {readFile} from 'node:fs/promises';
+import {networkInterfaces} from 'node:os';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {pathToFileURL} from 'node:url';
+import assert from 'node:assert/strict';
+
+const hold = () => { throw new Error('Runner qualification condition not proven'); };
+export function verifyKernel(browserStatus, rendererStatuses) {
+  const field = (s, k) => {
+    const matches = s.split('\n').filter(line => line.startsWith(k + ':'));
+    if (matches.length !== 1) hold();
+    const value = matches[0].slice(k.length + 1).trim();
+    if (!/^\d+(?:\s+\d+)*$/.test(value)) hold();
+    return value.split(/\s+/).map(Number);
+  };
+  const one = (s, k) => {
+    const values = field(s, k);
+    if (values.length !== 1 || !Number.isSafeInteger(values[0])) hold();
+    return values[0];
+  };
+  const parentFilters = one(browserStatus, 'Seccomp_filters');
+  const parentDepth = field(browserStatus, 'NSpid').length;
+  if (!rendererStatuses.length) hold();
+  for (const status of rendererStatuses) {
+    if (one(status, 'NoNewPrivs') !== 1 ||
+        one(status, 'Seccomp') !== 2 ||
+        one(status, 'Seccomp_filters') <= parentFilters ||
+        field(status, 'NSpid').length <= parentDepth) hold();
+  }
+}
+
+export function verifyFlags(args) {
+  if (!Array.isArray(args) || args.some(a => typeof a !== 'string')) hold();
+  const disallowed = new Set(['--no-sandbox', '--disable-seccomp-filter-sandbox',
+    '--disable-namespace-sandbox', '--disable-setuid-sandbox', '--single-process',
+    '--no-zygote', '--in-process-gpu']);
+  if (args.some(arg => disallowed.has(arg.split('=', 1)[0]))) hold();
+}
+
+function verifyIsolation() {
+  if (process.platform !== 'linux' || !process.getuid?.() ||
+      process.version !== 'v22.23.1') hold();
+  const ifaces = Object.values(networkInterfaces()).flat().filter(Boolean);
+  if (!ifaces.length || ifaces.some(entry => !entry.internal)) hold();
+}
+
+async function simplePage(browser, url) {
+  const page = await browser.newPage();
+  const result = await page.goto(url, {timeout: 5000});
+  assert.equal(result?.status(), 200);
+  assert.equal(await page.locator('main').textContent({timeout: 5000}), 'runner qualification');
+  return page;
+}
+
+async function qualify() {
+  if (process.argv.length !== 3 || process.argv[2] !== '--qualification-only') hold();
+  verifyIsolation();
+  const {chromium, webkit} = await import('playwright');
+  const server = createServer((_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end('<!doctype html><main>runner qualification</main>');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  let cr, wk;
+  try {
+    const u = 'http://127.0.0.1:' + server.address().port;
+    cr = await chromium.launch({headless:true,chromiumSandbox:true,
+      args:['--disable-dev-shm-usage'],timeout:10000});
+    if (cr.version() !== '141.0.7390.37') hold();
+    await simplePage(cr, u);
+    const cdp = await cr.newBrowserCDPSession();
+    verifyFlags((await cdp.send('Browser.getBrowserCommandLine')).arguments);
+    const {processInfo} = await cdp.send('SystemInfo.getProcessInfo');
+    const parent = processInfo.filter(x => x.type === 'browser');
+    // Chrome's browser-level CDP API reports process type as a string.
+    const renderers = processInfo.filter(x => x.type === 'renderer');
+    if (parent.length !== 1 || renderers.length === 0 || renderers.length > 16) hold();
+    const status = x => {
+      if (!Number.isSafeInteger(x.id) || x.id < 2) hold();
+      return readFile('/proc/' + x.id + '/status', 'utf8');
+    };
+    verifyKernel(await status(parent[0]), await Promise.all(renderers.map(status)));
+    wk = await webkit.launch({headless:true,args:[],timeout:10000});
+    if (wk.version() !== '26.0') hold();
+    await simplePage(wk, u);
+    verifyIsolation();
+  } finally {
+    const closed = await Promise.allSettled([cr?.close(), wk?.close()]);
+    await new Promise((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
+    if (closed.some(result => result.status !== 'fulfilled')) hold();
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    await qualify();
+    console.log(JSON.stringify({qualificationOnly:true, appTestsRun:0,
+      chromium:'141.0.7390.37', chromiumSandboxEvidence:true, webkit:'26.0',
+      loopbackOnly:true}));
+  } catch {
+    console.error('HOLD: required runner isolation, browser versions, or sandbox evidence not proven.');
+    process.exitCode = 78;
+  }
+}

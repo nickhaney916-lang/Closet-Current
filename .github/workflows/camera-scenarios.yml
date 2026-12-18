@@ -1,0 +1,80 @@
+name: Closet Current runner qualification only
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: closet-current-runner-qualification-only
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.1'
+      - name: Qualify pinned browsers without app code
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_REPOSITORY" = nickhaney916-lang/Closet-Current
+          test "$GITHUB_ACTOR_ID" = 340202496
+          test "$GITHUB_REF" = refs/heads/research/assignment47-camera-ci-review-HOLD
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -n "$GITHUB_SHA"
+          test "$(node --version)" = v22.23.1
+          test "$(uname -m)" = x86_64
+          expected="$(printf '%s\n' .github/workflows/camera-scenarios.yml package-lock.json package.json runner-preflight.mjs.txt | LC_ALL=C sort)"
+          test "$(git ls-files | LC_ALL=C sort)" = "$expected"
+          printf '%s  %s\n' 655cbb4de3a11318698d1eba3c946e561d96f19b5c03f6ecf2c17e841db151f9 runner-preflight.mjs.txt d37ab6316a31d90666ea16fd9b39ff788373eb0ada1a03f46eb13dafaa5cc355 package-lock.json 36514a12a0cb6a7007e144e76dca600b60d146303f8202417f34f2658a7e3680 package.json | sha256sum -c --status -
+          w="$(mktemp -d)"
+          trap 'rm -rf -- "$w"' EXIT
+          uid="$(id -u)"
+          gid="$(id -g)"
+          test "$uid" -ne 0
+          node_bin="$(command -v node)"
+          node_dir="$(dirname "$node_bin")"
+          cp package.json package-lock.json "$w/"
+          cp runner-preflight.mjs.txt "$w/runner-preflight.mjs"
+          mkdir "$w/home"
+          cd "$w"
+          if ! env -i HOME="$w/home" PATH="$node_dir:/usr/bin:/bin" npm ci --ignore-scripts --omit=optional --no-audit --no-fund >prepare.log 2>&1; then
+            echo "HOLD: pinned package setup failed."
+            exit 78
+          fi
+          if ! env -i HOME="$w/home" PATH="$node_dir:/usr/bin:/bin" PLAYWRIGHT_BROWSERS_PATH="$w/browsers" "$node_bin" node_modules/playwright/cli.js install chromium webkit >>prepare.log 2>&1; then
+            echo "HOLD: official pinned browser installation failed."
+            exit 78
+          fi
+          # sudo only creates a fresh network namespace and enables its loopback.
+          # Drop privileges and supplementary groups before touching browser code.
+          # This does not edit host sysctls, AppArmor, or browser sandbox settings.
+          if ! /usr/bin/sudo -n /usr/bin/unshare --net -- /bin/bash -ec '
+            /usr/sbin/ip link set dev lo up
+            exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
+              /usr/bin/env -i HOME="$3/home" PATH="$4:/usr/bin:/bin" PLAYWRIGHT_BROWSERS_PATH="$3/browsers" \
+              /usr/bin/timeout 90 "$5" "$3/runner-preflight.mjs" --qualification-only
+          ' _ "$uid" "$gid" "$w" "$node_dir" "$node_bin" >receipt.json 2>probe.log; then
+            echo "HOLD: required isolated browser qualification was not proven."
+            exit 78
+          fi
+          python3 - <<'READ_RECEIPT'
+          import json
+          from pathlib import Path
+          p=Path('receipt.json')
+          assert p.stat().st_size < 4096
+          got=json.loads(p.read_bytes())
+          expected={'qualificationOnly':True,'appTestsRun':0,
+                    'chromium':'141.0.7390.37','chromiumSandboxEvidence':True,
+                    'webkit':'26.0','loopbackOnly':True}
+          assert type(got) is dict and got == expected
+          assert all(type(got[k]) is type(v) for k,v in expected.items())
+          print(json.dumps(expected,separators=(',',':')))
+          READ_RECEIPT
