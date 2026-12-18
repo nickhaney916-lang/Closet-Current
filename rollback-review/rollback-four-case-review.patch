@@ -1,0 +1,59 @@
+--- a/scripts/test-mission3-default-atomic-import-browser.mjs
++++ b/scripts/test-mission3-default-atomic-import-browser.mjs
+@@ -8,8 +8,12 @@
+ import {createHash} from 'node:crypto';
+ import {chromium,webkit} from 'playwright';
+ import sharp from 'sharp';
++const diagnosticEngine=process.env.A1814_ROLLBACK_DIAGNOSTIC_ENGINE;
++const diagnosticWidth=process.env.A1814_ROLLBACK_DIAGNOSTIC_WIDTH;
++const diagnostic=diagnosticEngine!==undefined||diagnosticWidth!==undefined;
++if(diagnostic){assert.ok(['chromium','webkit'].includes(diagnosticEngine));assert.ok(['320','390','430'].includes(diagnosticWidth));assert.ok(process.argv[2],'explicit diagnostic output required');}
+ const output=resolve(process.argv[2]||'benchmark/mission3-default-atomic-import-browser');
+-await mkdir(output,{recursive:true});
++await mkdir(output,{recursive:!diagnostic});
+ const jpeg='data:image/jpeg;base64,'+(await sharp({create:{
+  width:320,height:240,channels:3,background:{r:101,g:150,b:188}
+ }}).jpeg().toBuffer()).toString('base64');
+@@ -54,10 +58,14 @@
+ const cases=[],errors=[];
+ try{
+  for(const [engine,type] of [['chromium',chromium],['webkit',webkit]]){
++  if(diagnostic&&engine!==diagnosticEngine)continue;
+   for(const width of [320,390,430]){
++   if(diagnostic&&String(width)!==diagnosticWidth)continue;
+    const ownerA='a'+width+'0000-0000-4000-8000-000000000000';
+    const ownerB='b'+width+'0000-0000-4000-8000-000000000000';
+-   const browser=await type.launch({headless:true,args:engine==='chromium'?['--no-sandbox']:[],executablePath:engine==='webkit'?process.env.A47_WEBKIT_EXECUTABLE:undefined});
++   const browser=await type.launch(engine==='chromium'
++    ?{headless:true,chromiumSandbox:true,args:['--disable-dev-shm-usage']}
++    :{headless:true,args:[],executablePath:process.env.A47_WEBKIT_EXECUTABLE});
+    const context=await browser.newContext({viewport:{width,height:844},isMobile:true,
+     hasTouch:true,serviceWorkers:'block'});
+    const external=[];
+@@ -429,7 +437,7 @@
+     assert.equal(result.currentOwner,ownerB);
+     assert.equal(external.some(x=>x.method!=='GET'),false,'External write attempted');
+     assert.equal(external.every(x=>x.blocked),true);
+-    cases.push({engine,width,defaultV3NativeAtomic:true,
++    cases.push({engine,width,...(diagnostic?{browserVersion:browser.version(),rollbackDiagnostics:{'v3-sync':'PASS','v3-async':'PASS','v5-sync':'PASS','v5-async':'PASS','postcommit-reload-fence':'NOT_TESTED'}}:{}),defaultV3NativeAtomic:true,
+      largeCameraOriginalVerified:width===320?result.largeAccepted:null,
+      largeOriginalRequiresReceipt:width===320?result.largeWithoutReceiptDenied:null,
+      largeConflictingReceiptsDenied:width===320?result.largeConflictingReceiptsDenied:null,
+@@ -446,13 +454,13 @@
+    }finally{await context.close();await browser.close();}
+   }
+  }
+- assert.equal(cases.length,6);assert.deepEqual(errors,[]);
+- const receipt={kind:'mission3-default-atomic-import-browser',
+-  familyAlpha:'HOLD',realChromiumWebKit:true,nativeIndexedDB:true,
++ assert.equal(cases.length,diagnostic?1:6);assert.deepEqual(errors,[]);
++ const receipt={kind:diagnostic?'mission3-rollback-partial-diagnostic':'mission3-default-atomic-import-browser',
++  familyAlpha:'HOLD',realChromiumWebKit:!diagnostic,nativeIndexedDB:true, ...(diagnostic?{completeRollbackAcceptance:false,releaseAuthorized:false}:{}),
+   hostedCloud:false,physicalDevices:false,cases,errors};
+  const data=JSON.stringify(receipt,null,2)+'\n';
+  await writeFile(resolve(output,'results.json'),data);
+  await writeFile(resolve(output,'sha256.txt'),
+   createHash('sha256').update(data).digest('hex')+'  results.json\n');
+- console.log('PASS: six Chromium/WebKit native private multi-store atomic import and account switch cases');
++ console.log(diagnostic?'PARTIAL DIAGNOSTIC: four rollback cases; postcommit-reload-fence NOT_TESTED':'PASS: six Chromium/WebKit native private multi-store atomic import and account switch cases');
+ }finally{server.close();}
