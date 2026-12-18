@@ -1,3 +1,4 @@
+import {validateJPEG} from './strict-jpeg.mjs';
 import {planWearHistoryRestore} from './outfit-wear-portability.mjs';
 import {hasOutfitOrganization,outfitBackupVersion,validateOutfitOrganization} from './outfit-organization.mjs';
 import {distinctReviewedSharedOriginal157} from './native-reviewed-shared-original-157.mjs';
@@ -54,6 +55,7 @@ async function verifyImage(image,hash=null,{original=false}={}){
    .map(x=>x.toString(16).padStart(2,'0')).join('');
   if(actual!==hash)throw Error('LEGACY_ATOMIC_JPEG_SHA_MISMATCH');
  }
+ if(!await validateJPEG(bytes))throw Error('LEGACY_ATOMIC_INVALID_JPEG_BYTES');
 }
 function transactSnapshot(ownerDB,assertLease){
  assertLease();

@@ -5,6 +5,7 @@ const outfitWearLimit=100;
 const outfitWearStyleCategories=['Tops','Dresses','Bottoms','Shoes','Outerwear'];
 const wearDateFormat=new Intl.DateTimeFormat(undefined,{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'});
 let outfitWearEvents=[],outfitWearLoaded=false,outfitWearBusy=false;
+let outfitWearRenderedDay=null,outfitWearDayTimer=null;
 
 function wearLocalDay(date){
  return [date.getFullYear(),date.getMonth()+1,date.getDate()].map((part,index)=>String(part).padStart(index?2:4,'0')).join('-');
@@ -18,7 +19,7 @@ function wearCombination(slots){
 }
 function readOutfitWearEvents(row,owner){
  if(row?.owner!==owner||!Array.isArray(row.events)||row.events.length>outfitWearLimit)return [];
- const seen=new Set();
+ const seenIds=new Set(),seenDays=new Set();
  return row.events.filter(event=>{
   const combo=wearCombination(event?.slots);
   if(!combo||typeof event.id!=='string'||!event.id||event.id.length>80||
@@ -27,8 +28,8 @@ function readOutfitWearEvents(row,owner){
      !Number.isFinite(Date.parse(event.day))||new Date(event.day).toISOString().slice(0,10)!==event.day||
      !Number.isFinite(event.at)||Math.abs(event.at)>8.64e15)return false;
   const key=event.day+combo;
-  if(seen.has(key)||seen.has(event.id))return false;
-  seen.add(key);seen.add(event.id);return true;
+  if(seenDays.has(key)||seenIds.has(event.id))return false;
+  seenDays.add(key);seenIds.add(event.id);return true;
  }).sort((a,b)=>b.at-a.at);
 }
 function wearEligibleBoard(board,roster,owner){
@@ -82,7 +83,12 @@ function transactOutfitWear({owner,ownerDB,current},action,value){
     if(!current())throw Error('Account changed');
     const events=readOutfitWearEvents(history.result,owner);
     if(reading){result={events};return;}
-    if(action==='reset'){state.delete(outfitWearKey);result={events:[]};return;}
+    if(action==='reset'){
+     // Confirm only the history this tab displayed. Returning the latest
+     // records lets the owner review and confirm again after another write.
+     if(JSON.stringify(events)!==value){result={events,resetConflict:true};return;}
+     state.delete(outfitWearKey);result={events:[]};return;
+    }
     if(action==='undo'){
      const next=events.filter(event=>event.id!==value);
      if(next.length!==events.length)state.put({id:outfitWearKey,owner,events:next});
@@ -110,6 +116,7 @@ function displayWearDay(day){
  return wearDateFormat.format(new Date(day));
 }
 function renderOutfitWearHistory(){
+ stopWearCalendarRefresh();outfitWearRenderedDay=null;
  const history=$('outfitWearHistory'),rediscovery=$('outfitWearRediscovery');
  history.replaceChildren();rediscovery.replaceChildren();
  const session=outfitWearSession();
@@ -145,7 +152,14 @@ function renderOutfitWearHistory(){
   row.append(undo);
   history.append(row);
  }
- const candidates=wearRediscover(items,outfitWearEvents,new Date());
+ renderWearRediscovery(session,new Date());
+ scheduleWearCalendarRefresh();
+}
+function renderWearRediscovery(session,today){
+ const rediscovery=$('outfitWearRediscovery');
+ rediscovery.replaceChildren();
+ const candidates=wearRediscover(items,outfitWearEvents,today);
+ outfitWearRenderedDay=wearLocalDay(today);
  if(!candidates.length)rediscovery.append(node('li','No eligible pieces to show.'));
  for(const {item,day} of candidates){
   const row=node('li'),style=node('button','Style around '+(item.name||item.category),'secondary');
@@ -164,6 +178,27 @@ function renderOutfitWearHistory(){
   rediscovery.append(row);
  }
 }
+// Refresh only derived suggestions; never edit stored wear records or history controls.
+function stopWearCalendarRefresh(){
+ if(outfitWearDayTimer!==null){clearInterval(outfitWearDayTimer);outfitWearDayTimer=null;}
+}
+function scheduleWearCalendarRefresh(){
+ if(outfitWearDayTimer===null&&!document.hidden&&!$('appShell').hidden&&$('outfitWearPanel').open)
+  outfitWearDayTimer=setInterval(refreshWearCalendarDay,60000);
+}
+function refreshWearCalendarDay(){
+ if(document.hidden||$('appShell').hidden||!$('outfitWearPanel').open||!outfitWearLoaded){stopWearCalendarRefresh();return;}
+ const session=outfitWearSession();
+ if(!session||!session.current()){stopWearCalendarRefresh();return;}
+ if(!outfitWearBusy){
+  const today=new Date();
+  if(outfitWearRenderedDay!==wearLocalDay(today))renderWearRediscovery(session,today);
+ }
+ scheduleWearCalendarRefresh();
+}
+window.addEventListener('focus',refreshWearCalendarDay);
+window.addEventListener('pageshow',refreshWearCalendarDay);
+document.addEventListener('visibilitychange',refreshWearCalendarDay);
 function outfitWearRecordButton(board,listLease){
  const session=outfitWearSession();
  if(!session||!wearEligibleBoard(board,items,session.owner))return null;
@@ -192,7 +227,9 @@ async function changeOutfitWear(action,value){
    $('outfitWearPanel').open=true;
    status.textContent=result.duplicate?'This combination is already recorded for today.':'Outfit recorded for today.';
   }else if(action==='undo')status.textContent='Wear record removed.';
-  else if(action==='reset')status.textContent='Wear history cleared on this device.';
+  else if(action==='reset')status.textContent=result.resetConflict?
+   'Wear history changed in another tab. Review the updated records and try again.':
+   'Wear history cleared on this device.';
  }catch{
   if(session.current())status.textContent='Could not update wear history. If the outfit changed, refresh your closet and try again.';
  }finally{
@@ -201,7 +238,7 @@ async function changeOutfitWear(action,value){
 }
 $('outfitWearPanel').addEventListener('toggle',async()=>{
  const panel=$('outfitWearPanel');
- if(!panel.open)return;
+ if(!panel.open){stopWearCalendarRefresh();return;}
  await outfitBoardReady;
  if(!panel.open||$('appShell').hidden)return;
  if(!outfitWearSession()){
@@ -212,7 +249,11 @@ $('outfitWearPanel').addEventListener('toggle',async()=>{
  else void changeOutfitWear('read');
 });
 $('resetOutfitWear').onclick=()=>{
- if(outfitWearSession()&&confirm('Clear all outfit wear history on this device?'))void changeOutfitWear('reset');
+ const session=outfitWearSession();
+ if(!session||!outfitWearLoaded||outfitWearBusy)return;
+ const confirmedHistory=JSON.stringify(outfitWearEvents);
+ if(confirm('Clear all outfit wear history on this device?')&&session.current())
+  void changeOutfitWear('reset',confirmedHistory);
 };
 window.addEventListener('closet:session-locked',()=>{
  outfitWearEvents=[];outfitWearLoaded=false;outfitWearBusy=false;

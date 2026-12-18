@@ -1,3 +1,4 @@
+import {validateJPEG} from './strict-jpeg.mjs';
 import {serializeWearHistory} from './outfit-wear-portability.mjs';
 import {hasOutfitOrganization,outfitBackupVersion,validateOutfitOrganization} from './outfit-organization.mjs';
 import {distinctReviewedSharedOriginal157} from './native-reviewed-shared-original-157.mjs';
@@ -63,6 +64,7 @@ async function checkedJPEG(image,claimedHash=null,{maxEncoded=3_000_000,maxBytes
    await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
   if(verified!==claimedHash)fail('PHOTO_SHA_MISMATCH');
  }
+ if(!await validateJPEG(bytes))fail('INVALID_JPEG_BYTES');
 }
 async function durableRead(ownerDB,assertLease){
  assertLease();

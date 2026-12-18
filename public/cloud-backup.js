@@ -91,6 +91,19 @@
  // Never call response.arrayBuffer() on an untrusted browser stream before
  // enforcing the cap: a forged/misconfigured response can exhaust mobile RAM.
  const maxPrivateJPEGBytes=8388608;
+ // The shared warning-aware decoder is provided by the existing JPEG owner.
+ // A missing decoder must never admit original bytes or publish references.
+ async function requireStrictJPEG(bytes,assertActive,scope){
+  assertActive();
+  const validate=callbacks.validateJPEG;
+  if(typeof validate!=='function')throw photoIntegrityError();
+  const valid=await validate(bytes);assertActive();
+  if(valid!==true){
+   if(scope==='local')throw photoFault('JPEG full decode failed','LOCAL_PHOTO_INVALID');
+   if(scope==='remote')throw remotePhotoFault('Private photograph full decode failed');
+   throw photoIntegrityError();
+  }
+ }
  async function readBoundedPrivateJPEG(response,assertActive=()=>{}){
   assertActive();
   const declared=response.headers?.get?.('content-length');
@@ -232,6 +245,7 @@
       assertActive();
       if(!shaReceipt.test(x.cutoutSHA256||'')||x.cutoutSHA256!==digest)
        throw photoIntegrityError();
+      await requireStrictJPEG(bytes,assertActive,'integrity');assertActive();
      }else throw photoIntegrityError();
     }else await walk(entry);
    }
@@ -249,6 +263,7 @@
      error.code='LOCAL_'+error.code;
     throw error;
    }
+   await requireStrictJPEG(bytes,assertActive,'local');assertActive();
    const owner=user,sha=await hash(bytes);
    assertActive();
    // Original JPEG and human-reviewed cutout SHA claims must be checked
@@ -276,6 +291,7 @@
    if(key==='cutoutImage'&&value.startsWith('data:image/jpeg;base64,')){
     const bytes=imageBytes(value),actual=await hash(bytes);assertActive();
     if(parent?.cutoutSHA256!==actual)throw photoIntegrityError();
+    await requireStrictJPEG(bytes,assertActive,'remote');assertActive();
     return value;
    }
    const path=photoPath(value,user),sha=path.split('/')[1].slice(0,-4);
@@ -285,28 +301,39 @@
    if(key==='cutoutImage'&&parent?.cutoutSHA256!==sha)
     throw photoIntegrityError();
    return photos.get(path,async()=>{
-    let response;
-    try{response=await api('/storage/v1/object/'+BUCKET+'/'+path,{},false,assertActive);}
-    catch(error){
-     if(error?.status===404)throw remotePhotoFault('Private photograph is missing','REMOTE_PHOTO_MISSING');
-     throw error;
-    }
-    const bytes=await readBoundedPrivateJPEG(response,assertActive);
-    assertActive();
-    if(bytes.length<2||bytes[0]!==255||bytes[1]!==216||await hash(bytes)!==sha)
-     throw remotePhotoFault('Private photograph failed its SHA receipt');
+    const bytes=await readVerifiedRemoteJPEG(path,assertActive);
     assertActive();let binary='';
     for(let offset=0;offset<bytes.length;offset+=32768)binary+=String.fromCharCode(...bytes.subarray(offset,offset+32768));
     return 'data:image/jpeg;base64,'+btoa(binary);
    });
 
   });}
+ async function readVerifiedRemoteJPEG(path,assertActive){
+  assertActive();
+  let response;
+  try{response=await api('/storage/v1/object/'+BUCKET+'/'+path,{},false,assertActive);}
+  catch(error){
+   if(error?.status===404)throw remotePhotoFault('Private photograph is missing','REMOTE_PHOTO_MISSING');
+   throw error;
+  }
+  let bytes;
+  try{bytes=await readBoundedPrivateJPEG(response,assertActive);}
+  catch(error){
+   if(error?.code==='cloud-photo-integrity')throw remotePhotoFault('Private photograph response failed bounded integrity validation');
+   throw error;
+  }
+  assertActive();
+  if(bytes.length<2||bytes[0]!==255||bytes[1]!==216||await hash(bytes)!==path.split('/')[1].slice(0,-4))
+   throw remotePhotoFault('Private photograph failed its SHA receipt');
+  assertActive();await requireStrictJPEG(bytes,assertActive,'remote');assertActive();
+  return bytes;
+ }
  async function verifyStoredPhoto(path,assertActive){
   const existing=await api('/storage/v1/object/'+BUCKET+'/'+path,{},false,assertActive);
   const stored=await readBoundedPrivateJPEG(existing,assertActive);
   assertActive();
   if(await hash(stored)!==path.split('/')[1].slice(0,-4))throw photoIntegrityError();
-  assertActive();
+  assertActive();await requireStrictJPEG(stored,assertActive,'integrity');assertActive();
  }
  const photoProgressLimit=4096,acknowledgedPhotoPaths=new Set();
  async function upload(photos,assertActive=()=>{},knownPaths=new Set()){for(const [path,image]of photos){
@@ -539,6 +566,7 @@
   if(stopForReview145())return;
   if((pausedCapacity||pausedDeviceStorage||pausedIntegrity)&&!retryPaused)return;
   if(!enabled||syncingEpoch===generation||approval&&approval!==approveConflict)return;
+  try{callbacks.assertConnection?.();}catch{return;}
   if(approval)showConflict(null);
   if(retryPaused){
    // Stale buttons cannot clear a previous signed owner's durable stops.
@@ -553,7 +581,9 @@
       window.closetAuth?.user?.id!==ownerAtStart)
     throw Error('Cloud session or wardrobe changed');
    window.closetAuth?.assertCurrent?.();
+   callbacks.assertConnection?.();
   };
+  const currentConnection=()=>{try{assertActive();return true;}catch{return false;}};
   syncingEpoch=mine;let dirtyAtStart=false,photoRevisionAtStart=null,remoteRevisionAtStart=null;
   let conflict=null;
   try{
@@ -650,7 +680,7 @@
      assertActive();dirtyAtStart=true;photoRevisionAtStart=m.localRevision;
     }
    if(!m.dirty){
-    if(remote&&(remote.revision!==m.baseVersion||m.needsRestore)){status('Restoring your cloud closet…');if(!await apply(remote.document,remote.revision,m.localRevision,assertActive)){schedule();return;}}
+    if(remote&&(remote.revision!==m.baseVersion||m.needsRestore)){status('Restoring your cloud closet…');const restored=await apply(remote.document,remote.revision,m.localRevision,assertActive);assertActive();if(!restored){schedule();return;}}
     status(remote?'Cloud backup up to date':'Your closet will back up automatically');retryDelay=2000;return;
    }
    if(!await isCurrentDirtySnapshot(m,assertActive)){staleSnapshotPending();return;}
@@ -680,7 +710,14 @@
    // Validate the FINAL document before any JPEG upload or owner cloud RPC.
    assertSourceReceipts(document);
    callbacks.assertCompleteWardrobe?.(document.items,Object.values(document.state),user);
-   await assertCloudPhotoReferences(document,assertActive);
+   const finalPaths=new Set();
+   await assertCloudPhotoReferences(document,assertActive,finalPaths);
+   if(remote&&(remote.revision!==m.baseVersion||m.needsRestore)){
+    for(const path of finalPaths){
+     if(encoded.photos.has(path))continue;
+     await readVerifiedRemoteJPEG(path,assertActive);assertActive();
+    }
+   }
    if(!await isCurrentDirtySnapshot(m,assertActive)){staleSnapshotPending();return;}
    const knownPaths=new Set();
    if(m.baseDocument&&remote?.revision===m.baseVersion){
@@ -696,14 +733,14 @@
    // A 200 RPC may already have committed before a malformed JSON result
    // arrived. Do not blindly retry private uploads or cloud CAS. Preserve
    // the local dirty revision under the durable owner-only integrity pause.
-   if(!Number.isSafeInteger(revision)||revision<1)throw photoIntegrityError();
+   if(!Number.isSafeInteger(revision)||revision<1||revision!==(remote?.revision||0)+1)throw photoIntegrityError();
    // If another local save happened during upload, keep its durable pending flag.
    assertActive();await transact(['state'],'readwrite',tx=>{const store=tx.objectStore('state'),r=store.get('cloud-sync');r.onsuccess=()=>{try{assertActive();}catch{tx.abort();return;}const current=r.result||markerDefault();store.put({...current,baseVersion:revision,baseDocument:E.equal(document,encoded.document)?document:encoded.document,needsRestore:!E.equal(document,encoded.document),remotePhotoPause:null,capacityPhotoPaths:undefined,dirty:current.localRevision!==m.localRevision});};});
    assertActive();const current=await marker();assertActive();if(current.dirty){status('Saved on this device · cloud backup pending');schedule();}
-   else if(!E.equal(document,encoded.document)){if(!await apply(document,revision,current.localRevision,assertActive))schedule();else status('Cloud backup up to date');}
+   else if(!E.equal(document,encoded.document)){const restored=await apply(document,revision,current.localRevision,assertActive);assertActive();if(!restored)schedule();else status('Cloud backup up to date');}
    else status('Cloud backup up to date');retryDelay=2000;
   }catch(e){
-   if(mine===generation){
+   if(currentConnection()){
     showConflict(e.code==='conflict'?conflict:null);
     // Cloud quota/file limit failures do not recover from connectivity.
     // Keep local originals untouched, stop background retries, and require
@@ -715,7 +752,7 @@
      let outcome='error';
      try{outcome=await callbacks.capture(()=>writeRemotePhotoPause(e.code,remoteRevisionAtStart,photoRevisionAtStart,assertActive));}
      catch{}
-     if(mine===generation){
+     if(currentConnection()){
       if(outcome==='stale'){pausedRemotePhoto=null;status('Saved on this device · cloud backup pending');schedule();}
       else status(remotePhotoText(e.code)+(outcome==='error'?' The pause could not be saved across app restart.':''));
      }
@@ -724,7 +761,7 @@
      let outcome='error';
      try{outcome=await callbacks.capture(()=>writeLocalPhotoPause(e.code,photoRevisionAtStart,assertActive));}
      catch{}
-     if(mine===generation){
+     if(currentConnection()){
       if(outcome==='stale'){pausedLocalPhoto=null;status('Saved on this device · cloud backup pending');schedule();}
       else status(localPhotoText(e.code)+(outcome==='error'?' The pause could not be saved across app restart.':''));
      }
@@ -738,7 +775,7 @@
      try{outcome=await callbacks.capture(()=>
       writeIntegrityPause(true,assertActive,photoRevisionAtStart));}
      catch{}
-     if(mine===generation){
+     if(currentConnection()){
       if(outcome==='stale'){
        // Keep the newer owner save dirty. Recheck fresh cloud data instead
        // of quarantining a version that never caused this integrity fault.
@@ -752,7 +789,7 @@
      try{outcome=await callbacks.capture(()=>
       writeCapacityPause(e.status,assertActive,photoRevisionAtStart));}
      catch{}
-     if(mine===generation){
+     if(currentConnection()){
       if(outcome==='stale'){
        // The old oversize photo was replaced or deleted in another edit.
        // Resume syncing the newest owner local revision, not the old bytes.
@@ -775,10 +812,10 @@
    pausedDeviceStorage=readDevicePause(user);
    navigator.storage?.persist?.().catch(()=>{});const button=document.getElementById('syncCloset');if(button){button.hidden=false;button.onclick=()=>sync({retryPaused:true});}if(pausedDeviceStorage){status(deviceStorageText);return;}await sync();
   },
-  async beforeWrite(database){if(stopForReview145())return;if(enabled&&database===db){if(window.closetAuth?.user?.id!==user)throw Error('Cloud owner session changed');window.closetAuth?.assertCurrent?.();const ownerAtWrite=user,dbAtWrite=db;await markDirty(()=>{if(!enabled||ownerAtWrite!==user||dbAtWrite!==db||window.closetAuth?.user?.id!==ownerAtWrite)throw Error('Cloud owner session changed');window.closetAuth?.assertCurrent?.();});}},
+  async beforeWrite(database){if(stopForReview145())return;if(enabled&&database===db){if(window.closetAuth?.user?.id!==user)throw Error('Cloud owner session changed');window.closetAuth?.assertCurrent?.();callbacks.assertConnection?.();const ownerAtWrite=user,dbAtWrite=db;await markDirty(()=>{if(!enabled||ownerAtWrite!==user||dbAtWrite!==db||window.closetAuth?.user?.id!==ownerAtWrite)throw Error('Cloud owner session changed');window.closetAuth?.assertCurrent?.();callbacks.assertConnection?.();});}},
   changed(){if(stopForReview145())return;if(enabled){if(pausedDeviceStorage){status(deviceStorageText);return;}if(pausedIntegrity){status(integrityText);return;}if(pausedRemotePhoto){status(remotePhotoText(pausedRemotePhoto.reason));return;}if(pausedCapacity){status(capacityText(pausedCapacity));return;}status('Saved on this device · cloud backup pending');schedule();}},sync
  };
- window.addEventListener('pageshow',event=>{if(stopForReview145())return;if(event.persisted&&db&&window.closetAuth?.user?.id===user){enabled=true;sync();}});
+ window.addEventListener('pageshow',event=>{if(stopForReview145())return;if(event.persisted&&db&&window.closetAuth?.user?.id===user){try{callbacks.assertConnection?.();}catch{return;}enabled=true;sync();}});
  window.addEventListener('online',()=>sync());window.addEventListener('focus',()=>sync());setInterval(()=>sync(),60000);
  window.addEventListener('pagehide',()=>{generation++;clearTimeout(timer);enabled=false;});
  window.addEventListener('closet:session-locked',()=>{acknowledgedPhotoPaths.clear();generation++;clearTimeout(timer);timer=null;enabled=false;});

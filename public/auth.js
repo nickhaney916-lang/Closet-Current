@@ -37,6 +37,13 @@
   if(!locked&&session&&!stillCurrent())lockAccount();
   if(locked||!window.closetAuth.user?.id)throw Error('Account session ended');
  };
+ window.closetAuth.lockForStorageReopen=(reason)=>{
+  window.closetAuth.assertCurrent();lockAccount();
+  $('authStatus').textContent=reason==='newer-version'?
+   'This wardrobe requires a newer compatible Closet Current version. Open that version before editing or syncing.':reason==='blocked'?
+   'Close other Closet Current tabs, then reload to reopen your private wardrobe.':
+   'Wardrobe storage changed. Reload to reopen your private closet before editing or syncing.';
+ };
  window.closetAuth.lockForWardrobeRecovery=()=>{
   window.closetAuth.assertCurrent();lockAccount();
   $('authStatus').textContent='A backup committed on this device but requires verification. Reload to reopen your private wardrobe before editing or syncing.';

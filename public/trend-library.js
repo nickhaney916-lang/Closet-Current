@@ -1,17 +1,51 @@
 'use strict';
 function safeTrendURL(value){
+ if(typeof value!=='string')return '';
  try{const url=new URL(value);if(url.protocol!=='https:'||url.username||url.password||!url.hostname.includes('.')||/^(localhost|127\.|0\.|10\.|192\.168\.|169\.254\.)/.test(url.hostname)||/^\[/.test(url.hostname)||/^\d+(?:\.\d+){3}$/.test(url.hostname))return '';return url.href;}catch{return '';}
 }
 function normalizeTrendLibrary(value){
  if(value?.schema_version!==1||!Array.isArray(value.sources)||!Array.isArray(value.products)||!Array.isArray(value.directions))throw Error('Invalid recommendation library.');
- const updated=new Date(value.updated_at);if(!Number.isFinite(updated.getTime())||updated.getTime()>Date.now()+86400000)throw Error('Invalid verification date.');
- const text=(v,n=150)=>String(v||'').slice(0,n),audience=v=>['Women','Men','All'].includes(v)?v:'All';
- const sources=value.sources.slice(0,30).filter(x=>safeTrendURL(x.url)&&x.id&&x.title).map(x=>({id:text(x.id,60),title:text(x.title),url:safeTrendURL(x.url),publication:text(x.publication,80),publishedAt:text(x.published_at,40),checked:text(x.checked_at||value.updated_at,40)}));
+ const updated=new Date(typeof value.updated_at==='string'?value.updated_at:'');
+ if(!Number.isFinite(updated.getTime())||updated.getTime()>Date.now()+86400000)throw Error('Invalid verification date.');
+ function text(input,limit=150){return typeof input==='string'?input.slice(0,limit):'';}
+ const audiences=['Women','Men','All'];
+ const audience=input=>audiences.includes(input)?input:'All';
+ const optionalTextList=input=>input==null||
+  (Array.isArray(input)&&input.every(entry=>typeof entry==='string'));
+ const sources=[];
+ for(const row of value.sources.slice(0,30)){
+  const id=text(row?.id,60),title=text(row?.title),url=safeTrendURL(row?.url);
+  if(id&&title&&url)sources.push({id,title,url,publication:text(row.publication,80),
+   publishedAt:text(row.published_at,40),checked:text(row.checked_at,40)||text(value.updated_at,40)});
+ }
  const sourceIds=new Set(sources.map(x=>x.id));
- const products=value.products.slice(0,100).filter(x=>safeTrendURL(x.url)&&x.name&&x.type&&x.available!==false).map(x=>({type:text(x.type,60),audience:audience(x.audience),name:text(x.name),url:safeTrendURL(x.url),priceAtCheck:Number.isFinite(x.price_at_check)&&x.price_at_check>=0?x.price_at_check:null,checkedAt:text(x.checked_at||value.updated_at,40),retailer:text(x.retailer,80)}));
+ const products=[];
+ for(const row of value.products.slice(0,100)){
+  const type=text(row?.type,60),name=text(row?.name),url=safeTrendURL(row?.url);
+  if(!type||!name||!url||row.available===false)continue;
+  const priceAtCheck=Number.isFinite(row.price_at_check)&&row.price_at_check>=0?row.price_at_check:null;
+  products.push({type,audience:audience(row.audience),name,url,priceAtCheck,
+   checkedAt:text(row.checked_at,40)||text(value.updated_at,40),retailer:text(row.retailer,80)});
+ }
  const slots=['top','bottom','layer','shoes','bag','accessory','finish'];
- const directions=value.directions.slice(0,100).filter(x=>slots.includes(x.slot)&&x.type&&sourceIds.has(x.source_id)).map(x=>({id:text(x.id,60),slot:x.slot,type:text(x.type,60),label:text(x.label||x.type,80),color:text(x.color||'neutral',40),reason:text(x.reason,300),audiences:(x.audiences||['All']).filter(a=>['Women','Men','All'].includes(a)),occasions:(x.occasions||[]).filter(a=>['Casual','Work','Dinner','Active'].includes(a)),seasons:(x.seasons||[]).filter(a=>['Spring','Summer','Fall','Winter'].includes(a)),sourceId:x.source_id}));
- const retailers=(value.retailers||[]).slice(0,50).filter(x=>safeTrendURL(x.url)&&x.name).map(x=>({name:text(x.name,80),url:safeTrendURL(x.url),audience:audience(x.audience),types:(x.types||[]).map(t=>text(t,60))}));
+ const directions=[];
+ for(const row of value.directions.slice(0,100)){
+  const slot=row?.slot,type=text(row?.type,60),sourceId=row?.source_id;
+  if(!slots.includes(slot)||!type||!sourceIds.has(sourceId))continue;
+  if(!optionalTextList(row.audiences)||!optionalTextList(row.occasions)||!optionalTextList(row.seasons))continue;
+  directions.push({id:text(row.id,60),slot,type,label:text(row.label,80)||text(row.type,80),
+   color:text(row.color,40)||'neutral',reason:text(row.reason,300),
+   audiences:(row.audiences??['All']).filter(entry=>audiences.includes(entry)),
+   occasions:(row.occasions??[]).filter(entry=>['Casual','Work','Dinner','Active'].includes(entry)),
+   seasons:(row.seasons??[]).filter(entry=>['Spring','Summer','Fall','Winter'].includes(entry)),sourceId});
+ }
+ const retailers=[];
+ const retailerRows=Array.isArray(value.retailers)?value.retailers.slice(0,50):[];
+ for(const row of retailerRows){
+  const name=text(row?.name,80),url=safeTrendURL(row?.url);
+  if(name&&url&&optionalTextList(row.types))retailers.push({name,url,audience:audience(row.audience),
+   types:(row.types??[]).map(entry=>text(entry,60))});
+ }
  if(sources.length<2||directions.length<3)throw Error('Recommendation library is incomplete.');
  return {updatedAt:updated.toISOString(),nextRefreshAt:text(value.next_refresh_at,40),sources,products,directions,retailers};
 }

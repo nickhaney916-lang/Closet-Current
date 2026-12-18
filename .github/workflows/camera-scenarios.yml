@@ -13,6 +13,7 @@ permissions:
   contents: read
 jobs:
   simulate:
+    if: github.ref != 'refs/heads/research/assignment47-convergence-HOLD'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,3 +26,34 @@ jobs:
         run: npm install --no-save --no-package-lock --no-audit --no-fund fake-indexeddb@6.2.4 three@0.180.0 three-mesh-bvh@0.9.2 playwright@1.56.1 sharp@0.34.3
       - name: Run complete Node test suite (all application and recognition tests)
         run: node --test tests/*.test.cjs tests/*.test.mjs
+
+  convergence-smoke:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/research/assignment47-convergence-HOLD'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.1'
+      - name: Verify approved smoke inputs and run only the explicit suites
+        shell: bash
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum -c <<'PINNED_INPUTS'
+          1f957392e0b7dd7fea3b4d9051e1588cc768d0a3171d85a13b2e8c8e7ae16c35  tests/capture-navigation.test.cjs
+          93a06ce8472faee944f38592e1d9038ec606a3114e68a9420a927fc82cc040bf  tests/recognition-index-coverage.test.mjs
+          2d2ead9a37456afd12cafb8b8576ac8964429fc828c5cc6cc9bfa57e95dc3746  tests/photo-results.test.cjs
+          f9d665eb86e8c97c397d5ca9667018bd8696f4b882592f4dd3d1e6a8347d4378  tests/garment-mask.test.cjs
+          a04dcf7c65f7a7895a4d024340b3cad625c04dad5b8c5d718b1b30f4a4c01919  public/app.js
+          ca701979660487b1b380c2019d5b2905a93203b751495ec673a93adc66e00861  public/capture-navigation.js
+          6b3e1d9a51936a05d1667b3c683104daef2d43d4407a9c576ef0e2b72d9acce9  public/local-catalog.mjs
+          b6ca6005d9cf71e000b30ecb61818371e84c022fdb3d173082309f8b5b9a91a3  public/recognition-engine.mjs
+          3408987cb30b4eeb7c646bdac52e7ea1e5fc5203ef75b2695e7bafd2cf4401de  public/recognition-vectors.json
+          e1e0415f2272e81c0f3ce2f08fd5fd5c2a9eb6481437d696936c723e8e1abb2f  public/recognition-vectors.bin
+          15f2d43229751d3956ba3479559f4ffb27ec8f8724345f772a1d5701942e0e2b  public/garment-mask-engine.js
+          PINNED_INPUTS
+          node --test tests/capture-navigation.test.cjs tests/recognition-index-coverage.test.mjs tests/photo-results.test.cjs tests/garment-mask.test.cjs

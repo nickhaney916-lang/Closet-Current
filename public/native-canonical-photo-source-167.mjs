@@ -1,3 +1,4 @@
+import {validateJPEG} from './strict-jpeg.mjs';
 /** P167 isolated app-build copy of proven research/capture-proof-01/source-proof.mjs. No deployment or release. */
 /**
  * CAPTURE-PROOF-01: browser-local source proof producer. Pure WebCrypto SHA-256
@@ -184,6 +185,9 @@ export async function importCanonicalPhoto(file,{
  if(sniffedType!=='image/jpeg')
   throw importError('To keep the original photograph, import an original JPEG (JPG). For HEIC, PNG, or WebP, export a JPEG on your device and select that new file.');
  const frame=jpegFrame(bytes);
+ if(!await validateJPEG(bytes))
+  throw importError('The JPEG data is damaged. Choose a fresh copy of the photo.');
+ if(!shouldContinue())throw Error('Photo import cancelled');
  const orientation=jpegOrientation(bytes);
  const image=await decode(new Blob([bytes],{type:'image/jpeg'}));
  if(!shouldContinue())throw Error('Photo import cancelled');

@@ -129,7 +129,8 @@ function nativeLossless04RestoreSafe(){
   }
   assertLease();
   await window.closetCloud.start(ownerDB,{
-   assertCompleteWardrobe,
+   validateJPEG:async bytes=>(await import('./strict-jpeg.mjs')).validateJPEG(bytes),
+   assertCompleteWardrobe,assertConnection:assertLease,
    capture(work){
     assertLease();
     const result=writes.then(async()=>{

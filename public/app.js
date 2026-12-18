@@ -69,7 +69,7 @@ function queued(work){
  const auth=window.closetAuth,owner=auth?.user?.id,ownerDB=db,epoch=captureOperationEpoch;
  const current=()=>!!owner&&window.closetAuth===auth&&auth.user?.id===owner&&
   db===ownerDB&&ownerDB?.name==='closet-current-user-'+owner&&
-  epoch===captureOperationEpoch;
+  epoch===captureOperationEpoch&&!invalidDBHandles.has(ownerDB);
  const assertQueueLease=()=>{
   auth?.assertCurrent?.();
   if(!current())throw Error('Private wardrobe write cancelled: account session changed');
@@ -142,7 +142,7 @@ window.addEventListener('closet:session-locked',()=>{
  // Cancel the former owner's scheduled weekly model refresh immediately;
  // its already-running async continuation uses an epoch/DB owner lease.
  if(memoryReviewTimer!==null){clearTimeout(memoryReviewTimer);memoryReviewTimer=null;}
- memoryReviewRunning=false;
+ memoryReviewRunning=false;memoryReviewTask=null;
  if(typeof renderGalleryIntake==='function'){
   if(galleryIntake)for(const row of galleryIntake.rows)row.file=null;
   galleryIntake=null;delete window.__lastPhotoImportResult;renderGalleryIntake();
@@ -186,7 +186,15 @@ function switchView(view){
  const heading=section.querySelector?.('h1,h2');if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
 }
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>switchView(b.dataset.view));
-function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open('closet-current-user-'+window.closetAuth.user.id,2);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains('items'))r.result.createObjectStore('items',{keyPath:'id'});if(!r.result.objectStoreNames.contains('state'))r.result.createObjectStore('state',{keyPath:'id'});};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
+const invalidDBHandles=new WeakSet();
+function openDB(){return new Promise((resolve,reject)=>{
+ const r=indexedDB.open('closet-current-user-'+window.closetAuth.user.id,3);
+ let blocked=false;
+ r.onblocked=()=>{blocked=true;reject(Object.assign(Error('Close other Closet Current tabs before reopening storage.'),{code:'STORAGE_REOPEN_REQUIRED'}));};
+ r.onupgradeneeded=()=>{if(blocked){r.transaction.abort();return;}if(!r.result.objectStoreNames.contains('items'))r.result.createObjectStore('items',{keyPath:'id'});if(!r.result.objectStoreNames.contains('state'))r.result.createObjectStore('state',{keyPath:'id'});};
+ r.onsuccess=()=>{const connection=r.result;if(blocked){connection.close();return;}connection.onversionchange=()=>{invalidDBHandles.add(connection);connection.close();if(db===connection)window.closetAuth.lockForStorageReopen();};resolve(connection);};
+ r.onerror=()=>reject(r.error);
+});}
 function readAll(){return readAllFrom(db);}
 function readAllFrom(ownerDB){return new Promise((resolve,reject)=>{const r=ownerDB.transaction('items').objectStore('items').getAll();r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 // NATIVE-INDEX-07 opt-in only: refresh the original native outfit controller
@@ -309,7 +317,7 @@ function ownerWardrobeMutationLease(){
   auth?.assertCurrent?.();
   if(!owner||window.closetAuth!==auth||auth.user?.id!==owner||
      epoch!==captureOperationEpoch||db!==ownerDB||
-     ownerDB?.name!=='closet-current-user-'+owner)
+     ownerDB?.name!=='closet-current-user-'+owner||invalidDBHandles.has(ownerDB))
    throw Error('Private wardrobe changed accounts; reopen My Closet');
  };
  assertLease();
@@ -345,7 +353,7 @@ function commitSavedGarmentEdit(updated,expected,comparable){
    store.put(updated);
   }catch(error){failure=error;tx.abort();}};
   tx.oncomplete=()=>{try{assertOwner();resolve();}catch(error){reject(error);}};
-  tx.onerror=tx.onabort=()=>reject(failure||tx.error||Error('Changes were not saved'));
+  tx.onabort=()=>reject(failure||tx.error||new DOMException('Garment edit transaction interrupted','AbortError'));
  })).then(async value=>{assertOwner();await nativeIndex07Refresh();assertOwner();return value;});
 }
 // A deliberate deletion can remove this exact ID from named outfits and the
@@ -838,7 +846,7 @@ function savePiece(value,nextBatch,{expectedSavedRow=null,expectedDraftRow=null}
  }).then(async result=>{requireLease();await nativeIndex07Refresh();requireLease();return result;});
 }
 function node(tag,text,className){const n=document.createElement(tag);if(text)n.textContent=text;if(className)n.className=className;return n;}
-function empty(grid,title,subtitle){const n=node('div',null,'empty');n.append(node('h3',title),node('p',subtitle));grid.append(n);}
+function empty(grid,title,subtitle){const n=node('div',null,'empty');n.append(node('h3',title),node('p',subtitle));grid.append(n);return n;}
 function field(body,title,value,type='input'){const label=node('label',title),input=node(type);input.setAttribute('aria-label',title);if(type==='select'){for(const c of categories){const o=node('option',c);o.value=c;input.append(o);}}input.value=value||'';if(type==='input')input.maxLength=120;if(type==='textarea')input.maxLength=500;label.append(input);body.append(label);return input;}
 function choice(body,title,value,options){const label=node('label',title),select=node('select');select.setAttribute('aria-label',title);for(const option of options)select.append(node('option',option));select.value=options.includes(value)?value:options[0];label.append(select);body.append(label);return select;}
 function clothingFields(body,item,onChange=()=>{},{manualOnly=false}={}){
@@ -1661,7 +1669,9 @@ function openSavedClothingEditor(item,{reviewRow,returnFocus}={}){
   // A revoked modal may be closed by logout: never show its old error on a new owner's screen.
   try{assertEditor();}catch{return;}
   const errorMessage=error?.name==='QuotaExceededError'?
-   'Changes were not saved. Storage is full. Your edits are still here. Free space, then try Save changes again.':expectedSavedRow?
+   'Changes were not saved. Storage is full. Your edits are still here. Free space, then try Save changes again.':
+   error?.name==='AbortError'?
+   'Saving was interrupted. Your edits are still here. Try Save changes again.':expectedSavedRow?
    String(error.message||error).includes('CORRECTION10_STALE_SAVED_GARMENT')?
     'Another tab changed this garment. Your edits were not saved. Reload the page, then reopen Adjust details.':
     'Changes were not saved. Check the original photo and sign-in, then reopen Adjust details.':
@@ -1700,7 +1710,13 @@ function render(){
   !!window.closetBrowseAll,window.closetSlotFilter||'',window.closetItemType||'',window.closetSleeves||null]);
  if(closetKey136!==closetQueryKey136){closetQueryKey136=closetKey136;closetRendered136=closetPageSize136;}
  const visible=(query||filter!=='All categories'||$('seasonFilter').value||$('sleeveFilter').value||window.closetBrowseAll||window.closetSlotFilter||window.closetItemType||window.closetSleeves?.length)?items.filter(x=>(!window.closetSlotFilter||outfitSlots.some(slot=>slot.id===window.closetSlotFilter&&slotAllows(slot,x)))&&(!window.closetItemType||x.itemType===window.closetItemType)&&(!window.closetSleeves||window.closetSleeves.includes(x.sleeveLength))&&clothingMatches(x,'',filter,$('seasonFilter').value,$('sleeveFilter').value)&&(!query||query.split(' ').every(term=>clothingMatches(x,term,filter,'','')))&&(!window.closetIndex02||window.closetIndex02.includes(x.id))):[];
- if(!visible.length)empty(cg,items.length?'No matching pieces.':'Your closet is ready to grow.',items.length?'Try a different search, clear filters, or choose Browse all.':'Save your first piece from the review tab.');
+ if(!items.length){
+  const panel=empty(cg,'Your closet is ready to grow.','Add a clothing photo, then review its details and save it here.');
+  const add=node('button','Add clothes','secondary');
+  add.type='button';
+  add.onclick=()=>switchView('scan');
+  panel.append(add);
+ }else if(!visible.length)empty(cg,'No matching pieces.','Try a different search, clear filters, or choose Browse all.');
  const page=visible.length<=100?visible:visible.slice(0,closetRendered136);
  function appendClosetCards136(page){
  for(const item of page){const card=node('article',null,'card'),im=node('img');card.dataset.itemId=item.id;im.loading='lazy';if(visible.length>100)im.decoding='async';im.src=item.image;im.alt=item.name;const body=node('div',null,'card-body');body.append(node('h3',item.name),node('p',[item.color,item.pattern].filter(x=>x&&x!=='Unknown'&&x!=='Not applicable').join(' · ')),node('p',item.seasons.length?item.seasons.join(' · '):'Season unknown'),node('p',[item.brand,item.size,item.material,item.occasion].filter(Boolean).join(' · ')),node('p',item.notes));if(item.itemType==='Unknown'&&item.color)body.append(node('p','Category and color saved · refine the type when convenient.','fine'));const actions=node('div',null,'actions'),edit=node('button','Adjust details','secondary'),del=node('button','Delete','secondary'),styleFocus=node('button','Get three outfit ideas','secondary');edit.dataset.action='edit-clothing';styleFocus.type='button';styleFocus.onclick=()=>focusSavedClosetCardOwnerSafe(item,styleFocus);edit.onclick=()=>openSavedClothingEditor(item);del.onclick=async()=>{
@@ -2534,6 +2550,9 @@ $('import').onchange=async e=>{const file=e.target.files[0];e.target.value='';if
    }
    return;
   }
+  // Finish any review that already started before taking the backup snapshot.
+  // The disabled picker prevents new background reviews until refresh completes.
+  if(memoryReviewTask){await memoryReviewTask;assertImport();}
   const researchWearV6=data?.version===6&&wearBackupV6ResearchUI();
   // Default owner-private v1-v3 import must never partially write clothing,
   // inspiration and outfit state, or overwrite a different original JPEG
@@ -2611,7 +2630,10 @@ $('import').onchange=async e=>{const file=e.target.files[0];e.target.value='';if
    ?'This backup has conflicting verification checksums for one original photo. Nothing was imported. Re-export from the original signed-in closet without changing the photo or its receipts.'
    :reason||'Import failed.');
  }finally{
-  try{importLease.assertLease();if(input?.isConnected&&!reloadRequired)input.disabled=false;}catch{}
+  try{
+   importLease.assertLease();
+   if(input?.isConnected&&!reloadRequired){input.disabled=false;scheduleMemoryReview();}
+  }catch{}
  }};
 window.addEventListener('beforeunload',e=>{if(batch.length||busy){e.preventDefault();e.returnValue='';}});
 // Startup recovery is a display-only projection; never rewrite or delete
@@ -2725,11 +2747,13 @@ const closetReady=(async()=>{
   auth.assertCurrent?.();
   connection=await openDB();
   if(!current()){connection.close();return;}
+  if(invalidDBHandles.has(connection)){connection.close();auth.lockForStorageReopen();return;}
   auth.assertCurrent?.();
   // Keep both asynchronous reads on the initiating account's DB. Do not
   // publish either owner's photos until the entire local roster loads.
   const {loadedItems,loadedDraft,draftContainerDamaged}=await readStartupWardrobeSnapshot(connection);
   if(!current()){connection.close();return;}
+  if(invalidDBHandles.has(connection)){connection.close();auth.lockForStorageReopen();return;}
   auth.assertCurrent?.();
   if(db&&db!==connection){connection.close();return;}
   const roster=partitionStartupWardrobe(loadedItems,loadedDraft,owner);
@@ -2746,9 +2770,12 @@ const closetReady=(async()=>{
    item.requiresOwnershipConfirmation=false;item.localAnalyzed=false;
   }
   if(batch.length)message(`${batch.length} unfinished photos are waiting in More → Photo results.`);
- }catch{
+ }catch(error){
   if(connection&&db!==connection)try{connection.close();}catch{}
   if(!current())return;
+  if(error?.name==='VersionError'||error?.code==='STORAGE_REOPEN_REQUIRED'){
+   auth.lockForStorageReopen(error?.name==='VersionError'?'newer-version':'blocked');return;
+  }
   message('Browser storage is unavailable. Use a regular browser to save your closet.');
  }
  if(!current())return;
@@ -3294,8 +3321,13 @@ function renderGalleryIntake(){
    storage:'Device save failed · retry from the photo card',reviewError:'Check photo card · retry or adjust'};
   const entry=node('li',null,'intake-row');
   entry.dataset.intakeStatus=status;
-  entry.append(node('span',labels[status]));
-  if(status==='pending'||status==='error'&&row.file){
+  const outcome=row.result?.results?.[0];
+  const rejected=status==='error'&&outcome?.status==='rejected';
+  const label=!rejected?labels[status]:outcome.reason==='larger than 10 MB'?
+   'Photo is larger than 10 MB. Choose a smaller photo in Add Clothes.':
+   'This file is not an image. Choose a clothing photo in Add Clothes.';
+  entry.append(node('span',label));
+  if(status==='pending'||status==='error'&&row.file&&!rejected){
    const retry=status==='error',id=(retry?'retry-':'skip-')+index;
    const button=node('button',retry?'Retry':'Skip','secondary');
    button.type='button';button.dataset.intakeAction=id;
@@ -3418,7 +3450,7 @@ $('singleCameraCapture').onchange=event=>{
 };
 $('singleCameraCapture').addEventListener('cancel',()=>{}); // Native picker cancel is intentionally a no-op.
 
-let memoryReviewTimer=null,memoryReviewRunning=false;
+let memoryReviewTimer=null,memoryReviewRunning=false,memoryReviewTask=null;
 // A weekly refresh is an asynchronous owner-private read and write, not an
 // account-independent scanner task. Re-login to the same user still revokes
 // the preceding session's lease through captureOperationEpoch.
@@ -3428,18 +3460,23 @@ function memoryReviewOwnerLease(){
   ownerDB?.name==='closet-current-user-'+owner&&window.closetAuth?.user?.id===owner;
  return {epoch,ownerDB,owner,current};
 }
+function startMemoryReview(){
+ const task=reviewRecognitionMemory().catch(()=>{});
+ memoryReviewTask=task;
+ task.then(()=>{if(memoryReviewTask===task)memoryReviewTask=null;});
+}
 function scheduleMemoryReview(){
  if(typeof ClothingMemory==='undefined'||document.hidden||memoryReviewTimer||memoryReviewRunning)return;
  const lease=memoryReviewOwnerLease();
  if(!lease.current())return;
  const timer=setTimeout(()=>{
   if(memoryReviewTimer!==timer||!lease.current())return;
-  memoryReviewTimer=null;reviewRecognitionMemory().catch(()=>{});
+  memoryReviewTimer=null;startMemoryReview();
  },1500);
  memoryReviewTimer=timer;
 }
 async function reviewRecognitionMemory(){
- if(typeof ClothingMemory==='undefined'||!db||memoryReviewRunning||busy||automaticRunning||localPending.size||document.hidden||document.querySelector('dialog[open]'))return;
+ if(typeof ClothingMemory==='undefined'||!db||$('import')?.disabled||memoryReviewRunning||busy||automaticRunning||localPending.size||document.hidden||document.querySelector('dialog[open]'))return;
  const lease=memoryReviewOwnerLease();
  if(!lease.current())return;
  const week=ClothingMemory.week(),targets=items.filter(x=>(x.confirmedDetails||ClothingMemory.valid(x.recognitionMemory))&&(x.learningReviewedWeek!==week||!ClothingMemory.valid(x.recognitionMemory))).slice(0,8);
@@ -3449,7 +3486,7 @@ async function reviewRecognitionMemory(){
   if(!localReady)await enableLocal({backgroundMemory:true});
   if(!lease.current())return;
   for(const target of targets){
-   if(!lease.current()||busy||automaticRunning||localPending.size||document.hidden||document.querySelector('dialog[open]'))break;
+   if(!lease.current()||$('import')?.disabled||busy||automaticRunning||localPending.size||document.hidden||document.querySelector('dialog[open]'))break;
    const before=JSON.stringify(target),image=target.recognitionPhoto?.image||target.image;let result;
    try{result=await localRequest(target.itemType==='Unknown'||!target.color?'classify':'features',image,null,target.segmentHint);}catch{break;}
    // A different owner can import a backup with exactly the same row id and
@@ -3468,7 +3505,7 @@ async function reviewRecognitionMemory(){
    if(completed===8&&!memoryReviewTimer&&!document.hidden){
     const timer=setTimeout(()=>{
      if(memoryReviewTimer!==timer||!lease.current())return;
-     memoryReviewTimer=null;reviewRecognitionMemory().catch(()=>{});
+     memoryReviewTimer=null;startMemoryReview();
     },20000);
     memoryReviewTimer=timer;
    }

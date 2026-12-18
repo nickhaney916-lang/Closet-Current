@@ -71,7 +71,19 @@ function closetWearButton(item){
  b.onpointerup=end;b.onpointercancel=()=>{drag?.ghost?.remove();drag=null;document.body.classList.remove('closet-pointer-dragging');};return b;
 }
 $('filter').onchange=()=>{window.closetTargetSlot=null;window.closetSlotFilter=null;window.closetItemType='';window.closetSleeves=null;window.closetBrowseAll=$('filter').value==='All categories';render();};
-$('closetAllPieces').onclick=()=>{closetCategoryOrigin=null;window.closetTargetSlot=null;window.closetSlotFilter=null;window.closetItemType='';window.closetSleeves=null;window.closetBrowseAll=true;for(const id of ['search','seasonFilter','sleeveFilter'])$(id).value='';$('filter').value='All categories';render();};
+function browseAllClosetPieces(query=''){
+ closetCategoryOrigin=null;
+ window.closetTargetSlot=null;
+ window.closetSlotFilter=null;
+ window.closetItemType='';
+ window.closetSleeves=null;
+ window.closetBrowseAll=true;
+ $('search').value=query;
+ $('seasonFilter').value='';
+ $('sleeveFilter').value='';
+ $('filter').value='All categories';
+}
+$('closetAllPieces').onclick=()=>{browseAllClosetPieces();render();};
 $('closetBack').onclick=()=>{window.closetTargetSlot=null;window.closetSlotFilter=null;window.closetItemType='';window.closetSleeves=null;window.closetBrowseAll=false;for(const id of ['search','seasonFilter','sleeveFilter'])$(id).value='';$('filter').value='All categories';render();const origin=Array.from($('closetCategories').querySelectorAll('[data-closet-slot]')).find(button=>button.dataset.closetSlot===closetCategoryOrigin&&!button.disabled);(origin||$('closetAllPieces')).focus();closetCategoryOrigin=null;};
 $('closetClearLook').onclick=async()=>{await outfitBoardReady;window.closetDressPreview=false;currentBoard=cleanOutfitBoard({...currentBoard,slots:{},ideas:{}},items);syncBoardInputs();renderOutfitBoard();const saved=await storeBoard();$('closetLookStatus').textContent=saved?'Look cleared. Your closet pieces are kept.':'Cleared look could not save. Please try again.';};
 $('closetSaveLook').onclick=async()=>{await outfitBoardReady;await $('saveBoard').onclick();$('closetLookStatus').textContent=$('boardSaveStatus').textContent;};
