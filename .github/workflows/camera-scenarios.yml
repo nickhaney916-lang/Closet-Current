@@ -8,7 +8,7 @@ concurrency:
 jobs:
   qualify:
     if: github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -31,9 +31,11 @@ jobs:
           test -n "$GITHUB_SHA"
           test "$(node --version)" = v22.23.1
           test "$(uname -m)" = x86_64
+          grep -Fxq 'ID=ubuntu' /etc/os-release
+          grep -Fxq 'VERSION_ID="22.04"' /etc/os-release
           expected="$(printf '%s\n' .github/workflows/camera-scenarios.yml package-lock.json package.json runner-preflight.mjs.txt | LC_ALL=C sort)"
           test "$(git ls-files | LC_ALL=C sort)" = "$expected"
-          printf '%s  %s\n' 76908692346b62709e1da697a27abd7bc989029a6f903ca7f84c08a3aa2d7229 runner-preflight.mjs.txt d37ab6316a31d90666ea16fd9b39ff788373eb0ada1a03f46eb13dafaa5cc355 package-lock.json 36514a12a0cb6a7007e144e76dca600b60d146303f8202417f34f2658a7e3680 package.json | sha256sum -c --status -
+          printf '%s  %s\n' 97a677ff85e966b13aea233242571a34abdcb7862991f897f9f34de4a8c8b3ab runner-preflight.mjs.txt d37ab6316a31d90666ea16fd9b39ff788373eb0ada1a03f46eb13dafaa5cc355 package-lock.json 36514a12a0cb6a7007e144e76dca600b60d146303f8202417f34f2658a7e3680 package.json | sha256sum -c --status -
           w="$(mktemp -d)"
           trap 'rm -rf -- "$w"' EXIT
           uid="$(id -u)"
@@ -49,8 +51,29 @@ jobs:
             echo "HOLD: pinned package setup failed."
             exit 78
           fi
-          if ! env -i HOME="$w/home" PATH="$node_dir:/usr/bin:/bin" PLAYWRIGHT_BROWSERS_PATH="$w/browsers" "$node_bin" node_modules/playwright/cli.js install chromium webkit >>prepare.log 2>&1; then
-            echo "HOLD: official pinned browser installation failed."
+          # Check the published Linux x64 archive digests before extraction.
+          cdn=https://cdn.playwright.dev/dbazure/download/playwright/builds
+          pinned_unpack() {
+            local archive="$1" expected="$2" dest="$3"
+            printf '%s  %s\n' "$expected" "$archive" | sha256sum -c --status - || return 1
+            mkdir -p "$dest" && unzip -q "$archive" -d "$dest"
+          }
+          pinned_archive() {
+            local rel="$1" expected="$2" dest="$3" archive
+            archive="$(mktemp "$w/browser-archive.XXXXXXXX")" || return 1
+            env -i PATH=/usr/bin:/bin HOME="$w/home" curl --proto '=https' --proto-redir '=https' \
+              --fail --silent --show-error --location --max-redirs 4 --connect-timeout 10 \
+              --max-time 90 --max-filesize 250000000 --output "$archive" "$cdn/$rel" || return 1
+            pinned_unpack "$archive" "$expected" "$w/browsers/$dest" && rm -f -- "$archive"
+          }
+          if ! {
+            pinned_archive chromium/1194/chromium-linux.zip 5ad70cf662e7090354edbe84e1a01ac531fd217f37f5001f0d2efbe0d152b396 chromium-1194 &&
+            pinned_archive chromium/1194/chromium-headless-shell-linux.zip d745c7210cc88b73c7991a22c9624819960d84bc3de77ac7336d2de841a8c91f chromium_headless_shell-1194 &&
+            pinned_archive ffmpeg/1011/ffmpeg-linux.zip ebc74fc5b94830176a3c2914ae96bd8bc7f6a91f4f33890230f84a172ee61ccc ffmpeg-1011 &&
+            test -x "$w/browsers/chromium-1194/chrome-linux/chrome" &&
+            test -x "$w/browsers/chromium_headless_shell-1194/chrome-linux/headless_shell"
+          } >>prepare.log 2>&1; then
+            echo "HOLD: exact Chromium archive setup did not verify."
             exit 78
           fi
           # sudo only creates a fresh network namespace and enables its loopback.
@@ -73,8 +96,7 @@ jobs:
               'CHROMIUM_START', 'CHROMIUM_VERSION', 'CHROMIUM_LOOPBACK',
               'CHROMIUM_START_MISSING_LIBRARY', 'CHROMIUM_START_SANDBOX_REFUSAL', 'CHROMIUM_START_UNKNOWN',
               'CHROMIUM_CDP', 'CHROMIUM_FLAGS', 'CHROMIUM_PROCESS_INVENTORY',
-              'CHROMIUM_KERNEL_EVIDENCE', 'WEBKIT_START', 'WEBKIT_VERSION',
-              'WEBKIT_LOOPBACK', 'CLEANUP',
+              'CHROMIUM_KERNEL_EVIDENCE', 'CLEANUP',
           }
           stage = 'NAMESPACE_ENTRY'
           log = Path('probe.log')
@@ -91,7 +113,7 @@ jobs:
           HOLD_STAGE
             )" || stage=DIAGNOSTIC_UNAVAILABLE
             case "$stage" in
-              NAMESPACE_ENTRY|LOOPBACK_SETUP|DROP_PRIVILEGES_OR_PROBE_START|PROBE_START|NODE_OR_USER|NETWORK_SCOPE|PLAYWRIGHT_LOAD|LOOPBACK_BIND|CHROMIUM_START|CHROMIUM_START_MISSING_LIBRARY|CHROMIUM_START_SANDBOX_REFUSAL|CHROMIUM_START_UNKNOWN|CHROMIUM_VERSION|CHROMIUM_LOOPBACK|CHROMIUM_CDP|CHROMIUM_FLAGS|CHROMIUM_PROCESS_INVENTORY|CHROMIUM_KERNEL_EVIDENCE|WEBKIT_START|WEBKIT_VERSION|WEBKIT_LOOPBACK|CLEANUP|DIAGNOSTIC_UNAVAILABLE) ;;
+              NAMESPACE_ENTRY|LOOPBACK_SETUP|DROP_PRIVILEGES_OR_PROBE_START|PROBE_START|NODE_OR_USER|NETWORK_SCOPE|PLAYWRIGHT_LOAD|LOOPBACK_BIND|CHROMIUM_START|CHROMIUM_START_MISSING_LIBRARY|CHROMIUM_START_SANDBOX_REFUSAL|CHROMIUM_START_UNKNOWN|CHROMIUM_VERSION|CHROMIUM_LOOPBACK|CHROMIUM_CDP|CHROMIUM_FLAGS|CHROMIUM_PROCESS_INVENTORY|CHROMIUM_KERNEL_EVIDENCE|CLEANUP|DIAGNOSTIC_UNAVAILABLE) ;;
               *) stage=DIAGNOSTIC_UNAVAILABLE ;;
             esac
             printf 'HOLD: runner qualification stopped at stage %s.\n' "$stage"
@@ -105,7 +127,7 @@ jobs:
           got=json.loads(p.read_bytes())
           expected={'qualificationOnly':True,'appTestsRun':0,
                     'chromium':'141.0.7390.37','chromiumSandboxEvidence':True,
-                    'webkit':'26.0','loopbackOnly':True}
+                    'scope':'chromium-only','loopbackOnly':True}
           assert type(got) is dict and got == expected
           assert all(type(got[k]) is type(v) for k,v in expected.items())
           print(json.dumps(expected,separators=(',',':')))

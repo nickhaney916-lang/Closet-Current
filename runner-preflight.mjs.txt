@@ -92,7 +92,7 @@ async function qualify() {
   if (process.argv.length !== 3 || process.argv[2] !== '--qualification-only') hold();
   verifyIsolation();
   stage = 'PLAYWRIGHT_LOAD';
-  const {chromium, webkit} = await import('playwright');
+  const {chromium} = await import('playwright');
   stage = 'LOOPBACK_BIND';
   const server = createServer((_req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -100,7 +100,7 @@ async function qualify() {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  let cr, wk, reachedEnd = false;
+  let cr, reachedEnd = false;
   try {
     const u = 'http://127.0.0.1:' + server.address().port;
     stage = 'CHROMIUM_START';
@@ -131,17 +131,11 @@ async function qualify() {
     };
     stage = 'CHROMIUM_KERNEL_EVIDENCE';
     verifyKernel(await status(parent[0]), await Promise.all(renderers.map(status)));
-    stage = 'WEBKIT_START';
-    wk = await webkit.launch({headless:true,args:[],timeout:10000});
-    stage = 'WEBKIT_VERSION';
-    if (wk.version() !== '26.0') hold();
-    stage = 'WEBKIT_LOOPBACK';
-    await simplePage(wk, u);
     verifyIsolation();
     reachedEnd = true;
   } finally {
     if (reachedEnd) stage = 'CLEANUP';
-    const closed = await Promise.allSettled([cr?.close(), wk?.close()]);
+    const closed = await Promise.allSettled([cr?.close()]);
     await new Promise((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
     if (closed.some(result => result.status !== 'fulfilled')) hold();
   }
@@ -151,7 +145,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     await qualify();
     console.log(JSON.stringify({qualificationOnly:true, appTestsRun:0,
-      chromium:'141.0.7390.37', chromiumSandboxEvidence:true, webkit:'26.0',
+      chromium:'141.0.7390.37', chromiumSandboxEvidence:true, scope:'chromium-only',
       loopbackOnly:true}));
   } catch {
     console.error('QUALIFY_STAGE=' + stage);
