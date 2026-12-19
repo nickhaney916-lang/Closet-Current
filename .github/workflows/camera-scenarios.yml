@@ -13,6 +13,7 @@ on:
           - historical-import-320
           - historical-second-import-320
           - m181-chromium-320
+          - m181-chromium-wide
           - ubuntu-inventory-preflight
           - wear-regression-node22
           - photo-regression-node22
@@ -469,6 +470,140 @@ jobs:
           console.log('M181_RECEIPT_SHA256='+createHash('sha256').update(bytes).digest('hex'));
           M181_RECEIPT
           printf 'M181_SCOPED_OK adopted=%s ci=%s chromium=320 synthetic_auth=true sandbox=true\n' '4d6707271af689941169cb9baa9a6867eefdab5c' "$GITHUB_SHA"
+  m181-chromium-wide:
+    if: inputs.lane == 'm181-chromium-wide' && github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 4d6707271af689941169cb9baa9a6867eefdab5c
+          persist-credentials: false
+          path: _adopted
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.1'
+      - name: Verify M181 no-proposal recovery in Chromium at 390 and 430 px
+        shell: bash
+        env:
+          APPROVED_LANE: ${{ inputs.lane }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export LC_ALL=C
+          phase=EXACT_INPUTS
+          trap 'printf "HOLD: %s\n" "$phase"; exit 78' ERR
+          test "$APPROVED_LANE" = m181-chromium-wide
+          test "$GITHUB_REPOSITORY" = nickhaney916-lang/Closet-Current
+          test "$GITHUB_ACTOR_ID" = 340202496
+          test "$GITHUB_REF" = refs/heads/research/assignment47-camera-ci-review-HOLD
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(id -u)" -ne 0
+          test "$(uname -m)" = x86_64
+          grep -Fxq 'VERSION_ID="22.04"' /etc/os-release
+          test "$(node --version)" = v22.23.1
+          sha256sum -c --status <<'EXACT_M181_INPUTS'
+          519f6d1fcb256856d0acf93eea70139546fc69616f539dc45d9b22b83d22483f  m181-wide-review/run.mjs
+          97a677ff85e966b13aea233242571a34abdcb7862991f897f9f34de4a8c8b3ab  m181-review/m181-runner-preflight.mjs
+          e14cadf7a678e0174592796ddab93162969328d52da17ee13c6502854a35ce9e  fifth-browser-review/package.json
+          6339f0ffe745ceb3a19a569dda0ada2848a62cab67079d3283eeacda82a67a6a  fifth-browser-review/package-lock.json
+          EXACT_M181_INPUTS
+          tmp="$(mktemp -d "${RUNNER_TEMP:?}/closet-m181-wide-check.XXXXXXXX")"
+          trap 'rm -rf -- "$tmp"' EXIT
+          mkdir -p "$tmp/home" "$tmp/adopted" "$tmp/browsers"
+          build_exact() {
+            local src="$1" head="$2" tree="$3" dest="$4" expected="$5" count="$6"
+            test "$(git -C "$src" rev-parse HEAD)" = "$head"
+            test "$(git -C "$src" rev-parse 'HEAD^{tree}')" = "$tree"
+            test -z "$(git -C "$src" status --porcelain --untracked-files=no)"
+            git -C "$src" ls-tree -r HEAD -- public scripts/build.mjs benchmark/fixtures/commons-0003.jpg benchmark/locked-photo-sources.json | awk '$1!="100644" && $1!="100755" {bad=1} END {exit (NR==0 || bad)}'
+            git -C "$src" archive HEAD -- public scripts/build.mjs benchmark/fixtures/commons-0003.jpg benchmark/locked-photo-sources.json | tar -x -C "$dest"
+            (cd "$dest" && node scripts/build.mjs) >"$tmp/build.log" 2>&1
+            (cd "$dest/dist" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) >"$tmp/dist.sha256"
+            test "$(wc -l <"$tmp/dist.sha256")" -eq "$count"
+            printf '%s  %s\n' "$expected" "$tmp/dist.sha256" | sha256sum -c --status -
+          }
+          phase=EXACT_ADOPTED_BUILD
+          build_exact _adopted 4d6707271af689941169cb9baa9a6867eefdab5c f8a78d0953e0f22aa7cb1f9ced79248c822c1b71 "$tmp/adopted" 29c6589a9e97e1a017c8de9453ce03bec7042af1b392baa58614c89318709ccd 95
+          phase=EXACT_M181_FIXTURE
+          test "$(git -C _adopted rev-parse HEAD:scripts/test-main181-zero-proposal-native-browser.mjs)" = ea1a5bdb7f0617c71695f9b0382afd6ff7d5f089
+          test "$(git hash-object "$tmp/adopted/benchmark/fixtures/commons-0003.jpg")" = 698b509619a98f570e3e3babc8267a074c59782d
+          test "$(git hash-object "$tmp/adopted/benchmark/locked-photo-sources.json")" = 5af9b4412e861d6cb6c638e4a414aedcb813f16e
+          printf '%s  %s\n' cb909d7ad9c3940bfa4db0cc50b2ea7025faebe3dcec8fe80067f900760bba64 "$tmp/adopted/benchmark/fixtures/commons-0003.jpg" | sha256sum -c --status -
+          phase=PINNED_CHROMIUM
+          cp fifth-browser-review/{package.json,package-lock.json} "$tmp/"
+          cp m181-wide-review/run.mjs m181-review/m181-runner-preflight.mjs "$tmp/adopted/"
+          node_bin="$(command -v node)"
+          (cd "$tmp" && env -i HOME="$tmp/home" PATH="$(dirname "$node_bin"):/usr/bin:/bin" npm ci --ignore-scripts --include=optional --no-audit --no-fund --registry=https://registry.npmjs.org/) >"$tmp/npm.log" 2>&1
+          pinned_browser() {
+            local rel="$1" expected="$2" dest="$3"
+            curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --max-redirs 4 --connect-timeout 10 --max-time 90 --max-filesize 250000000 -o "$tmp/browser.zip" "https://cdn.playwright.dev/dbazure/download/playwright/builds/$rel" >"$tmp/download.log" 2>&1
+            printf '%s  %s\n' "$expected" "$tmp/browser.zip" | sha256sum -c --status -
+            unzip -q "$tmp/browser.zip" -d "$tmp/browsers/$dest"
+            rm "$tmp/browser.zip"
+          }
+          pinned_browser chromium/1194/chromium-headless-shell-linux.zip d745c7210cc88b73c7991a22c9624819960d84bc3de77ac7336d2de841a8c91f chromium_headless_shell-1194
+          pinned_browser ffmpeg/1011/ffmpeg-linux.zip ebc74fc5b94830176a3c2914ae96bd8bc7f6a91f4f33890230f84a172ee61ccc ffmpeg-1011
+          phase=ISOLATED_BROWSER
+          host_ns="$(readlink /proc/self/ns/net)"
+          uid="$(id -u)"; gid="$(id -g)"
+          failed=0
+          for width in 390 430; do
+            phase="M181_WIDTH_${width}"
+            w="$tmp/w$width"
+            mkdir -p "$w/home"
+            cp -a "$tmp/adopted" "$w/app"
+            if ! sudo -n /usr/bin/unshare --net /bin/bash -ceu '
+              test "$(readlink /proc/self/ns/net)" != "$1"
+              /usr/sbin/ip link set lo up
+              cd "$4/app"
+              exec /usr/bin/setpriv --reuid="$2" --regid="$3" --clear-groups --no-new-privs /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C HOME="$4/home" PLAYWRIGHT_BROWSERS_PATH="$5/browsers" M181_ENGINE=chromium M181_WIDTH="$6" /usr/bin/timeout --kill-after=5s 120s "$7" ./run.mjs
+            ' _ "$host_ns" "$uid" "$gid" "$w" "$tmp" "$width" "$node_bin" >"$w/result" 2>"$w/error"; then
+              printf 'M181_WIDE_HOLD width=%s phase=ISOLATED_BROWSER\n' "$width"
+              failed=1
+              continue
+            fi
+            if ! grep -Fxq "M181_SANDBOX_VERIFIED chromium=141.0.7390.37 width=$width loopback=true nonroot=true" "$w/result" ||
+               test "$(grep -c '^M181_NORMAL_NATIVE_ZERO_PROPOSAL_FAIL_CLOSED_PASS ' "$w/result")" != 1; then
+              printf 'M181_WIDE_HOLD width=%s phase=RUNTIME_MARKERS\n' "$width"
+              failed=1
+              continue
+            fi
+            if digest_line=$("$node_bin" --input-type=module - "$w/app/benchmark/main181-zero-result-native/chromium/$width/M181-NEGATIVE-NO-PIECE-RECOVERY.json" "$width" 2>"$w/adjudicator-error" <<'M181_RECEIPT'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          import {createHash} from 'node:crypto';
+          const bytes=await readFile(process.argv[2]);
+          assert.ok(bytes.length>0&&bytes.length<10000);
+          const r=JSON.parse(bytes);
+          assert.equal(r.engine,'chromium');
+          const width=Number(process.argv[3]);
+          assert.ok([390,430].includes(width));
+          assert.equal(r.width,width);
+          assert.equal(r.stage,'PASS');
+          assert.equal(r.originalSHA256,'cb909d7ad9c3940bfa4db0cc50b2ea7025faebe3dcec8fe80067f900760bba64');
+          for (const k of ['negativeWorkerInjectionOnly','actualNormalAppDOMAndIDB','actualInstalledBrowser','syntheticAuth','noSilentSave']) assert.equal(r[k],true);
+          for (const k of ['genuineModelAccuracyTested','hostedRLS','realPhone','garmentFitted3D']) assert.equal(r[k],false);
+          assert.equal(r.unapprovedOutboundRequests,0);
+          assert.equal(r.familyAlpha,'HOLD');
+          console.log('M181_RECEIPT_SHA256='+createHash('sha256').update(bytes).digest('hex'));
+          M181_RECEIPT
+            ) && [[ "$digest_line" =~ ^M181_RECEIPT_SHA256=([0-9a-f]{64})$ ]]; then
+              printf 'M181_WIDE_WIDTH_OK adopted=%s ci=%s chromium=%s receipt_sha256=%s synthetic_auth=true sandbox=true\n' '4d6707271af689941169cb9baa9a6867eefdab5c' "$GITHUB_SHA" "$width" "${BASH_REMATCH[1]}"
+            else
+              printf 'M181_WIDE_HOLD width=%s phase=EXACT_RECEIPT\n' "$width"
+              failed=1
+            fi
+          done
+          phase=M181_WIDE_AGGREGATE
+          test "$failed" -eq 0
+          printf 'M181_WIDE_OK adopted=%s ci=%s widths=390,430\n' '4d6707271af689941169cb9baa9a6867eefdab5c' "$GITHUB_SHA"
   ubuntu-inventory-preflight:
     if: inputs.lane == 'ubuntu-inventory-preflight' && github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref_protected
     runs-on: ubuntu-24.04
