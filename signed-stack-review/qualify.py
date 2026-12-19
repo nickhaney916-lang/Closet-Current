@@ -41,15 +41,59 @@ def command(argv, limit=20, env=None, cwd=None):
 def docker(*args, **kw):
     return command(['/usr/bin/docker','--host',DOCKER_SOCKET,*args],**kw)
 
+GUARD_REASONS=frozenset({
+    'UNAPPROVED_DOCKER_OPERATION','START_TARGET','ROLE_UNKNOWN','PROJECT_LABEL',
+    'CONFIG_IMAGE','CONTAINER_ISOLATION','HOST_SCOPE','DOCKER_SOCKET_MOUNT',
+    'PORT_INTENT','DOCKER_ENDPOINT_OVERRIDE','EMPTY_DOCKER_COMMAND',
+})
+TRACE_TAGS=GUARD_REASONS | {'PROXY_ENTERED','CACHE_INSPECT','CREATE_ENTERED','START_ENTERED','DOCKER_CHILD_FAILED','PROXY_INTERNAL'}
+
+def trace(code):
+    path=os.environ.get('QUAL_TRACE')
+    if path and code in TRACE_TAGS:
+        # No arguments, paths, environment values, images, credentials, or raw errors.
+        with open(path,'a',encoding='ascii') as f: f.write(code+'\n')
+
+def startup_reason(e):
+    if isinstance(e,subprocess.TimeoutExpired): return 'START_TIMEOUT'
+    if not isinstance(e,subprocess.CalledProcessError): return 'START_INVOCATION'
+    buf=(e.stderr or '')[-8192:]
+    if re.search(r'(?i)(?:no such image|image not known|failed to (?:pull|resolve)(?: docker)? image|image inspect)',buf):
+        return 'IMAGE_LOOKUP_OR_PULL'
+    if re.search(r'(?i)(?:unknown flag|invalid config|failed to (?:decode|parse) config)',buf):
+        return 'CLI_FLAGS_OR_CONFIG'
+    if re.search(r'(?i)(?:failed to create docker container|failed to start docker container|port is already allocated)',buf):
+        return 'CONTAINER_CREATE_OR_START'
+    if re.search(r'(?i)(?:not healthy|unhealthy|health check failed|failed to read.*health)',buf):
+        return 'SERVICE_HEALTH'
+    if re.search(r'(?i)(?:cannot connect to the docker daemon|docker daemon is not running)',buf):
+        return 'DOCKER_DAEMON'
+    return 'OTHER_START_ERROR'
+
+def report_start(e,w):
+    tags=set()
+    try:
+        with (w/'startup-trace').open(encoding='ascii') as f: tags=set(f.read(65536).splitlines()) & TRACE_TAGS
+    except (OSError,UnicodeError): pass
+    t=','.join(sorted(tags)) or 'NONE'
+    try:
+        with (w/'validated-starts').open(encoding='ascii') as f: n=len(set(f.read(16384).splitlines()) & set(SUFFIX))
+    except (OSError,UnicodeError): n=0
+    print(f'STACK_START_DIAGNOSTIC reason={startup_reason(e)} proxy={t} guarded_starts={n}/6')
+
 def container_wrapper(args):
     # Force local-only Docker. No implicit pulls, arbitrary run, or unverified start.
     project=os.environ['QUAL_PROJECT']; net=os.environ['QUAL_NETWORK']; netid=os.environ['QUAL_NETWORK_ID']
+    trace('PROXY_ENTERED')
     require(bool(args),'EMPTY_DOCKER_COMMAND')
+    if args[:2]==['image','inspect']: trace('CACHE_INSPECT')
     if args[0] in ('run','pull','build','compose','context','load','import','plugin','login') or args[:2] in (['image','pull'],['container','run'],['container','start'],['container','create']):
         raise RuntimeError('UNAPPROVED_DOCKER_OPERATION')
     if args[0]=='create':
+        trace('CREATE_ENTERED')
         args=['create','--pull=never',*args[1:]]
     if args[0]=='start':
+        trace('START_ENTERED')
         require(len(args)==2 and re.fullmatch(r'[0-9a-f]{12,64}',args[1]),'START_TARGET')
         c=json.loads(docker('inspect',args[1]))[0]
         role=validate(c,project,net,netid,False)
@@ -156,9 +200,14 @@ enabled = false
             starts=w/'validated-starts'
             env=dict(PATH=str(w/'bin')+':/usr/bin:/bin',HOME=str(w/'home'),CI='true',LANG='C.UTF-8',
                      DOCKER_HOST=DOCKER_SOCKET,SUPABASE_TELEMETRY_DISABLED='true',SUPABASE_USE_SLIM_IMAGES='true',
-                     QUAL_PROJECT=project,QUAL_NETWORK=network,QUAL_NETWORK_ID=nid,QUAL_STARTS=str(starts))
+                     QUAL_PROJECT=project,QUAL_NETWORK=network,QUAL_NETWORK_ID=nid,QUAL_STARTS=str(starts),
+                     QUAL_TRACE=str(w/'startup-trace'))
             stage='SIGNED_STACK_START';started=True
-            command([str(cli),'--network-id',network,'start'],limit=420,env=env,cwd=w)
+            try:
+                command([str(cli),'--network-id',network,'start'],limit=420,env=env,cwd=w)
+            except (subprocess.SubprocessError,OSError) as e:
+                report_start(e,w)
+                raise
             stage='LIVE_ISOLATION'
             def live():
                 read_guard()
@@ -213,6 +262,10 @@ if __name__=='__main__':
             signal.signal(signal.SIGTERM,interrupted)
             signal.signal(signal.SIGINT,interrupted)
             sys.exit(main())
-    except Exception:
+    except Exception as e:
+        if sys.argv[1:2]==['--docker-proxy']:
+            if isinstance(e,RuntimeError) and str(e) in GUARD_REASONS: trace(str(e))
+            elif isinstance(e,subprocess.SubprocessError): trace('DOCKER_CHILD_FAILED')
+            else: trace('PROXY_INTERNAL')
         print('HOLD BOUNDED_RUNNER_GUARD',file=sys.stderr)
         sys.exit(78)
