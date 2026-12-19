@@ -125,6 +125,39 @@ def checked_command(stage, argv, **kwargs):
         print(f"STORAGE_REASON {stage} {command_class(exc)}")
         raise ValueError(stage) from None
 
+PGDATA = "/var/lib/postgresql/data"
+PSQL = "/opt/postgres/bin/psql"
+SOCKET_DIRECTORIES = frozenset({"/tmp","/run/postgresql","/var/run/postgresql"})
+
+def socket_from_lock(data):
+    if len(data)>1024:
+        raise ValueError("POSTMASTER_LOCK_SHAPE")
+    lines=data.decode("ascii").splitlines()
+    if (len(lines)!=5 or not re.fullmatch(r"[1-9][0-9]{0,9}",lines[0])
+        or lines[1]!=PGDATA or not re.fullmatch(r"[1-9][0-9]{0,13}",lines[2])
+        or lines[3]!="5432" or lines[4] not in SOCKET_DIRECTORIES):
+        raise ValueError("POSTMASTER_LOCK_SCOPE")
+    return lines[4]
+
+def pinned_connection(db_id):
+    if not re.fullmatch(r"[0-9a-f]{64}", db_id):
+        raise ValueError("database container full ID required")
+    scope=["/usr/bin/docker","--host","unix:///var/run/docker.sock","exec"]
+    inventory=scope+[db_id,"/usr/bin/busybox"]
+    print("STORAGE_STAGE PACKAGED_PSQL")
+    checked_command("PACKAGED_PSQL",inventory+["test","-x",PSQL],timeout=8)
+    print("STORAGE_STAGE POSTMASTER_SOCKET_READBACK")
+    data=checked_command("POSTMASTER_SOCKET_READBACK",
+                         inventory+["head","-n","5",PGDATA+"/postmaster.pid"],timeout=8)
+    try:
+        directory=socket_from_lock(data)
+    except ValueError:
+        print("STORAGE_REASON POSTMASTER_SOCKET_READBACK UNAPPROVED_LOCK_SHAPE_OR_SOCKET")
+        raise
+    checked_command("POSTMASTER_SOCKET_PRESENT",inventory+["test","-S",directory+"/.s.PGSQL.5432"],timeout=8)
+    return scope+["-i",db_id,PSQL,"-X","-w","-h",directory,"-p","5432","-U","postgres","-d","postgres",
+                  "-v","ON_ERROR_STOP=1","-v","VERBOSITY=verbose","-q"]
+
 def supervise(*, owner, body, anon, db_id, sql_directory):
     if not re.fullmatch(r"[0-9a-f]{64}", db_id):
         raise ValueError("database container full ID required")
@@ -134,9 +167,7 @@ def supervise(*, owner, body, anon, db_id, sql_directory):
     except (ValueError,OSError):
         print("STORAGE_REASON PINNED_CATALOG_INPUT INPUT_UNAVAILABLE_OR_MISMATCH")
         raise
-    psql = ["/usr/bin/docker","--host","unix:///var/run/docker.sock","exec","-i",db_id,
-            "psql","-X","-w","-h","/var/run/postgresql","-U","postgres","-d","postgres",
-            "-v","ON_ERROR_STOP=1","-v","VERBOSITY=verbose","-q"]
+    psql = pinned_connection(db_id)
     print("STORAGE_STAGE LOCAL_DB_CONNECTION")
     probe = checked_command("LOCAL_DB_CONNECTION",psql+["-At","-c",
         "select current_setting('server_version_num'), current_database(), current_user, inet_server_addr() is null"],
