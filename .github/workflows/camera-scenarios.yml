@@ -1,16 +1,20 @@
-name: Closet Current signed-stack host input qualification
+name: Closet Current disposable signed stack qualification
 on: workflow_dispatch
-permissions: {}
+permissions:
+  contents: read
 concurrency:
   group: closet-current-chromium-rollback-diagnostics
   cancel-in-progress: false
 jobs:
-  signed-stack-host-inputs:
+  signed-stack-live:
     if: github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1
     runs-on: ubuntu-22.04
-    timeout-minutes: 16
+    timeout-minutes: 26
     steps:
-      - name: Verify pinned host inputs without starting services
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Qualify real sign-in and cleanup on the isolated stack
         shell: bash
         run: |
           set -euo pipefail
@@ -43,6 +47,7 @@ jobs:
           phase=CLI_PROVENANCE
           release=https://github.com/supabase/cli/releases/download/v3.6.0
           archive=supabase_3.6.0_linux_amd64.tar.gz
+          original="$PWD"
           cd "$w"
           curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 90 -o "$archive" "$release/$archive" >"$w/curl.log" 2>&1
           echo "cbba6a39960ff3b4ca8c8052c0ae41dd150d15f0fa50fe1d86e29e2e96890327  $archive" | sha256sum -c --status
@@ -50,23 +55,12 @@ jobs:
           test -f supabase && test ! -L supabase
           echo '3451936986c6d57470abe8237dbb8cfc4e7bf503aa37be23dc1ee2c672c6da5b  supabase' | sha256sum -c --status
           test "$(env -i PATH=/usr/bin:/bin HOME="$w/home" SUPABASE_TELEMETRY_DISABLED=true timeout 8 ./supabase --version 2>"$w/cli.log")" = 3.6.0
-          i=0
-          while read -r role ref expected; do
-            phase="IMAGE_${role}"
-            timeout --kill-after=10s 120 "${d[@]}" pull --platform linux/amd64 "$ref" >"$w/pull.log" 2>&1
-            actual="$("${d[@]}" image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$ref" 2>"$w/inspect.log")"
-            test "$actual" = "$expected linux/amd64"
-            i=$((i+1))
-            printf 'PINNED_IMAGE_OK %s\n' "$role"
-          done <<'EXACT_IMAGES'
-          db ghcr.io/supabase/cli/postgres:17.12.0.006-r0@sha256:91a2ea93b6b5788a7b98877f991b5d144eb562d2c45229b8a58bf0c8220d5eb9 sha256:11c26c108d25ad290afa01b2ed7c33367d6e63d900b936721ebe1573e4a22baf
-          auth ghcr.io/supabase/cli/auth:v2.199.0-r0@sha256:ccfe7e1eba5458d32f54d8bd919588e09e47da73b5dfea969461f2de09afdea3 sha256:907bce9a03e556dc278c3ad0bb384e8d9e26bcfc722c0d6ba5be41ef9fe75f0d
-          rest ghcr.io/supabase/cli/postgrest:v16.7-r0@sha256:743ae98d835ee6c40dc65a61d42a6beec929378f46a4c0842a5339c026cfd205 sha256:747b1a37657d93639b571f814984b741d4fc45b951fd4489c33b8427abdb7826
-          storage ghcr.io/supabase/cli/storage:v1.106.5-r0@sha256:a501f731ea05813c56ee60d3d65a9c0dc3f3e05ca7e151f1d9e9ebb6fd39ee1e sha256:8f8356415dbd586aac2b2ae531319f95ce2c7e11ceb4a1032c3afb5afa301c5a
-          gateway docker.io/library/kong:2.8.1@sha256:1b53405d8680a09d6f44494b7990bf7da2ea43f84a258c59717d4539abf09f6d sha256:3cefb958bcd694597b65adc00053a762b1f9a6df3c6031af528d052d75a64e1a
-          mailpit ghcr.io/supabase/cli/mailpit:v1.31.3-r0@sha256:ed9b00c609e77e99c79b93f1178255ebc271868920f2c69a8d166bd5634ed10d sha256:1ce65b9a2daa2a01cf4f226dbd4b3758b5b9fe686c2f471cf979273a389aab91
-          EXACT_IMAGES
-          phase=RECEIPT
-          test "$i" = 6
-          printf 'QUALIFIED_HOST_INPUTS docker=%s platform=%s cli=3.6.0 images=6 dockerUserChain=present\n' "$ver" "$platform"
-          printf '%s\n' 'SIGNED_STACK=NOT_RUN CHROMIUM=NOT_RUN FIFTH_ROLLBACK=NOT_RUN'
+          phase=REVIEW_INPUTS
+          cd "$original"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sha256sum -c --status <<'EXACT_INPUTS'
+          1bb819e3fbebb4e62dbb5f40a869840d429a19d672b51c0673b1b86625d3aea3  signed-stack-review/qualify.py
+          d1742f152bc0bfaf35661a0fa7c9312d12e6824e7f1ef7c620781b57277ce453  signed-stack-review/images.json
+          EXACT_INPUTS
+          phase=DISPOSABLE_SIGNED_STACK
+          python3 -B signed-stack-review/qualify.py "$w/supabase"

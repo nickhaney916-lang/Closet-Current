@@ -1,0 +1,70 @@
+{
+  "adopted_commit": "4d6707271af689941169cb9baa9a6867eefdab5c",
+  "product_manifest_sha256": "29c6589a9e97e1a017c8de9453ce03bec7042af1b392baa58614c89318709ccd",
+  "cli_version": "3.6.0",
+  "cli_binary_sha256": "3451936986c6d57470abe8237dbb8cfc4e7bf503aa37be23dc1ee2c672c6da5b",
+  "minimum_docker_engine_major": 28,
+  "older_runner_commit": "9c4985ac6aad0c1f748b15546d4fb166039f6def",
+  "config_blob": "eb946e45822ebfb346a7e14dc57266bbea8d29f1",
+  "upstream_cli_source": "24b49f242c9fbf3a268f0b47cc15de8278f225b5",
+  "platform": "linux/amd64",
+  "qualification": "REGISTRY_METADATA_ONLY",
+  "image_candidate": [
+    {
+      "role": "db",
+      "reference": "ghcr.io/supabase/cli/postgres:17.12.0.006-r0@sha256:91a2ea93b6b5788a7b98877f991b5d144eb562d2c45229b8a58bf0c8220d5eb9",
+      "index_digest": "sha256:91a2ea93b6b5788a7b98877f991b5d144eb562d2c45229b8a58bf0c8220d5eb9",
+      "platform_digest": "sha256:cfba3fca92b46c1390bc884c8a6fde80d2abda3412709f2246950861d013d979",
+      "config_digest": "sha256:11c26c108d25ad290afa01b2ed7c33367d6e63d900b936721ebe1573e4a22baf"
+    },
+    {
+      "role": "auth",
+      "reference": "ghcr.io/supabase/cli/auth:v2.199.0-r0@sha256:ccfe7e1eba5458d32f54d8bd919588e09e47da73b5dfea969461f2de09afdea3",
+      "index_digest": "sha256:ccfe7e1eba5458d32f54d8bd919588e09e47da73b5dfea969461f2de09afdea3",
+      "platform_digest": "sha256:3bcdd978feb0ff59f498592411864847fb92fd61592b648364a11a3dc7ae5003",
+      "config_digest": "sha256:907bce9a03e556dc278c3ad0bb384e8d9e26bcfc722c0d6ba5be41ef9fe75f0d"
+    },
+    {
+      "role": "rest",
+      "reference": "ghcr.io/supabase/cli/postgrest:v16.7-r0@sha256:743ae98d835ee6c40dc65a61d42a6beec929378f46a4c0842a5339c026cfd205",
+      "index_digest": "sha256:743ae98d835ee6c40dc65a61d42a6beec929378f46a4c0842a5339c026cfd205",
+      "platform_digest": "sha256:bac691900ef3d79f6560b5bcc03de6eff3bb28fc8bc464ff350ffe07ca0ef470",
+      "config_digest": "sha256:747b1a37657d93639b571f814984b741d4fc45b951fd4489c33b8427abdb7826"
+    },
+    {
+      "role": "storage",
+      "reference": "ghcr.io/supabase/cli/storage:v1.106.5-r0@sha256:a501f731ea05813c56ee60d3d65a9c0dc3f3e05ca7e151f1d9e9ebb6fd39ee1e",
+      "index_digest": "sha256:a501f731ea05813c56ee60d3d65a9c0dc3f3e05ca7e151f1d9e9ebb6fd39ee1e",
+      "platform_digest": "sha256:bda32a5281c35b247d8a2d1e8ee47a69fefee63e906b6e3db77dae9da4e137c1",
+      "config_digest": "sha256:8f8356415dbd586aac2b2ae531319f95ce2c7e11ceb4a1032c3afb5afa301c5a"
+    },
+    {
+      "role": "gateway",
+      "platform": "linux/amd64",
+      "reference": "docker.io/library/kong:2.8.1@sha256:1b53405d8680a09d6f44494b7990bf7da2ea43f84a258c59717d4539abf09f6d",
+      "index_digest": "sha256:1b53405d8680a09d6f44494b7990bf7da2ea43f84a258c59717d4539abf09f6d",
+      "platform_digest": "sha256:e21b0b793879ab96720ed4188f9441260273f4bf775bcbff8d435e019ffb759a",
+      "config_digest": "sha256:3cefb958bcd694597b65adc00053a762b1f9a6df3c6031af528d052d75a64e1a",
+      "provenance": "verified registry metadata only, no image layer or live container"
+    },
+    {
+      "role": "mailpit",
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/supabase/cli/mailpit:v1.31.3-r0@sha256:ed9b00c609e77e99c79b93f1178255ebc271868920f2c69a8d166bd5634ed10d",
+      "index_digest": "sha256:ed9b00c609e77e99c79b93f1178255ebc271868920f2c69a8d166bd5634ed10d",
+      "platform_digest": "sha256:13de4ffbd28f3089be6dff32afbc8210edb5a593d738fa877ae7272cc73aeb67",
+      "config_digest": "sha256:1ce65b9a2daa2a01cf4f226dbd4b3758b5b9fe686c2f471cf979273a389aab91",
+      "provenance": "verified registry metadata only, no image layer or live container"
+    }
+  ],
+  "expected_live_roles": [
+    "db",
+    "auth",
+    "rest",
+    "storage",
+    "gateway",
+    "mailpit"
+  ],
+  "require_unexpected_roles_absent": true,
+  "require_checked_cleanup": true
+}
