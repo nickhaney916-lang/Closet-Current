@@ -70,6 +70,29 @@ async function fixturePut({row,owner}){
  });
 }
 
+// Await the normal app's first backup check before placing any fixture rows.
+export async function settledStartup(page,owner,mark){
+ mark('STARTUP_SETTLED');
+ await page.waitForFunction(id=>{
+  const status=document.querySelector('#cloudStatus');
+  return window.closetAuth?.user?.id===id&&db?.name==='closet-current-user-'+id&&
+   document.querySelector('#appShell')?.hidden===false&&status?.hidden===false&&
+   ['Cloud backup up to date','Your closet will back up automatically'].includes(status.textContent?.trim());
+ },owner,{timeout:20000});
+ // The known status follows the initial private sync check. Drain queued local writes too.
+ await page.evaluate(async()=>{await writes;});
+ mark('STARTUP_EMPTY');
+ const empty=await page.evaluate(stores);
+ assert.deepEqual(empty.items,[]);
+}
+
+export async function noImportControl(page,before,events,mark){
+ // Observe a bounded comparison interval with no file selection or app actions.
+ await expectUnchanged(page,before,events,'CONTROL',mark);
+ await new Promise(resolve=>setTimeout(resolve,750));
+ await expectUnchanged(page,before,events,'CONTROL',mark);
+}
+
 export async function verifyJpegRejections({page,width,origin,owner,credentials,assertActualRenderer,mark}){
  assert([320,390,430].includes(width));
  const baseline=await readFile(new URL('baseline.jpg',import.meta.url));
@@ -86,6 +109,7 @@ export async function verifyJpegRejections({page,width,origin,owner,credentials,
   !document.querySelector('#appShell')?.hidden,idArg(owner),{timeout:30000});
  mark('FRESH_OWNER');
  assert.deepEqual((await page.evaluate(stores)).items,[]);
+ await settledStartup(page,owner,mark);
  const control=fixtureRow(owner,baseline);
  mark('CONTROL_FIXTURE');
  await page.evaluate(fixturePut,{row:control,owner});
@@ -101,6 +125,7 @@ export async function verifyJpegRejections({page,width,origin,owner,credentials,
  assert.equal(before.items[0].originalPhoto.image,control.originalPhoto.image);
  const evidence={};
  const observedEvents={dialogs:()=>dialogs,downloads:()=>downloads};
+ await noImportControl(page,before,observedEvents,mark);
  for(const name of cases){
   const prefix=name==='truncated-entropy'?'TRUNCATED':'EARLY_END';
   mark(prefix+'_SELECT');

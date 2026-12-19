@@ -33,14 +33,14 @@ def jpeg_diagnostic_lines(stdout):
     # Both process boundaries share the same finite vocabulary. No raw browser output.
     allowed={b"SANDBOX_PREFLIGHT",b"SANDBOX_RECEIPT",b"INPUT",b"BROWSER_START",b"ALL_THREE_WIDTHS",b"BROWSER_RESULT"}
     steps={b"PAGE_LOAD",b"SANDBOX",b"SIGNED_LOGIN",b"FRESH_OWNER",b"CONTROL_FIXTURE",b"BACKUP_CONTROLS",
-           b"CONTROL_SNAPSHOT",b"EXPORT_ORIGINAL_FIXTURE",b"EXPORT_INVOKE",b"EXPORT_REJECTION",
+           b"CONTROL_SNAPSHOT",b"STARTUP_SETTLED",b"STARTUP_EMPTY",b"EXPORT_ORIGINAL_FIXTURE",b"EXPORT_INVOKE",b"EXPORT_REJECTION",
            b"EXPORT_UNEXPECTED_DOWNLOAD",b"EXPORT_WRONG_HASH",b"EXPORT_WARDROBE_GUARD",b"EXPORT_OTHER",
            b"EXPORT_UNCHANGED",b"FIXTURE_RESTORATION",b"TRANSPORT_RECEIPT"}
     steps.update(label+b"_"+detail for label in (b"TRUNCATED",b"EARLY_END") for detail in (
         b"SELECT",b"REJECTION",b"UNCHANGED",b"BAD_ENCODING",b"WRONG_HASH",b"BACKUP_SHAPE",
         b"GARMENT_SHAPE",b"OWNER_REQUIRED",b"OTHER",b"UNEXPECTED_CONFIRM"))
     flags=(b"STORE_LIST",b"ITEMS",b"STATE",b"OTHER_STORE",b"DIALOG",b"DOWNLOAD")
-    for check in (b"TRUNCATED",b"EARLY_END",b"EXPORT",b"RESTORED"):
+    for check in (b"TRUNCATED",b"EARLY_END",b"EXPORT",b"RESTORED",b"CONTROL"):
         steps.update(check+b"_"+phase for phase in (b"SNAPSHOT_READ",b"COMPARE"))
         steps.update(check+b"_CHANGED_"+b"_".join(group)
                      for count in range(1,len(flags)+1) for group in combinations(flags,count))
