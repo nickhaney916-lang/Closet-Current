@@ -14,6 +14,7 @@ on:
           - ubuntu-inventory-preflight
           - wear-regression-node22
           - photo-regression-node22
+          - corrected-six-node22
 permissions:
   contents: read
 concurrency:
@@ -362,3 +363,29 @@ jobs:
       - name: Run only the two approved photo regression inputs
         shell: bash
         run: bash ci-inputs/regression-ci-review/photo-node22.sh
+
+  corrected-six-node22:
+    if: inputs.lane == 'corrected-six-node22' && github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out review inputs
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: ci-inputs
+          persist-credentials: false
+      - name: Check out exact adopted app read-only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 4d6707271af689941169cb9baa9a6867eefdab5c
+          path: adopted
+          persist-credentials: false
+      - name: Use pinned Node without dependency cache
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.1'
+      - name: Run only the six reviewed Node regression inputs
+        shell: bash
+        env:
+          APPROVED_LANE: ${{ inputs.lane }}
+        run: bash ci-inputs/regression-ci-review/corrected-six-node22.sh

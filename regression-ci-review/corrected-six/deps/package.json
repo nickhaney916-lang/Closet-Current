@@ -1,0 +1,8 @@
+{
+  "name": "closet-corrected-six-review",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "fake-indexeddb": "6.2.4"
+  }
+}
