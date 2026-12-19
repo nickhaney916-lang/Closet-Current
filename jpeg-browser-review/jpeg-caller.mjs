@@ -1,6 +1,7 @@
 // Test-only harness for ordinary damaged files on a disposable signed account.
 // No modified application assets or simulated app-level Auth/Cloud modules.
 import assert from 'node:assert/strict';
+import {isDeepStrictEqual} from 'node:util';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 
@@ -28,6 +29,32 @@ async function stores(){
   tx.onabort=()=>reject(Error('fixture state read aborted'));
  });
 }
+// Report only fixed categories. Never emit private rows, values, or store names.
+export function stateDifferences(before,after,dialogs,downloads){
+ const flags=[];
+ if(!isDeepStrictEqual(Object.keys(before),Object.keys(after)))flags.push('STORE_LIST');
+ for(const key of ['items','state']){
+  if(!isDeepStrictEqual(before[key],after[key]))flags.push(key.toUpperCase());
+ }
+ const known=new Set(['items','state']);
+ if([...new Set([...Object.keys(before),...Object.keys(after)])].some(key=>!known.has(key)&&
+  !isDeepStrictEqual(before[key],after[key])))flags.push('OTHER_STORE');
+ if(dialogs!==0)flags.push('DIALOG');
+ if(downloads!==0)flags.push('DOWNLOAD');
+ return flags;
+}
+
+async function expectUnchanged(page,before,{dialogs,downloads},prefix,mark){
+ mark(prefix+'_SNAPSHOT_READ');
+ const after=await page.evaluate(stores);
+ mark(prefix+'_COMPARE');
+ const observed=stateDifferences(before,after,dialogs(),downloads());
+ if(observed.length){
+  mark(prefix+'_CHANGED_'+observed.join('_'));
+  throw Error('JPEG witness did not preserve the full expected state');
+ }
+}
+
 async function fixturePut({row,owner}){
  if(!db||db.name!=='closet-current-user-'+owner||window.closetAuth?.user?.id!==owner)
   throw Error('fixture owner identity mismatch');
@@ -73,6 +100,7 @@ export async function verifyJpegRejections({page,width,origin,owner,credentials,
  assert.equal(before.items.length,1);
  assert.equal(before.items[0].originalPhoto.image,control.originalPhoto.image);
  const evidence={};
+ const observedEvents={dialogs:()=>dialogs,downloads:()=>downloads};
  for(const name of cases){
   const prefix=name==='truncated-entropy'?'TRUNCATED':'EARLY_END';
   mark(prefix+'_SELECT');
@@ -96,10 +124,7 @@ export async function verifyJpegRejections({page,width,origin,owner,credentials,
    else mark(prefix+'_OTHER');
    throw Error('import did not report canonical JPEG rejection');
   }
-  mark(prefix+'_UNCHANGED');
-  assert.deepEqual(await page.evaluate(stores),before);
-  assert.equal(dialogs,0);
-  assert.equal(downloads,0);
+  await expectUnchanged(page,before,observedEvents,prefix,mark);
   evidence[name]=true;
  }
  // Insert a damaged synthetic original only into this disposable fixture DB
@@ -124,12 +149,10 @@ export async function verifyJpegRejections({page,width,origin,owner,credentials,
    'EXPORT_WRONG_HASH':exportMessage.includes('Wardrobe recovery required')?'EXPORT_WARDROBE_GUARD':'EXPORT_OTHER');
   throw Error('export did not report canonical JPEG rejection');
  }
- mark('EXPORT_UNCHANGED');
- assert.equal(downloads,0);
- assert.deepEqual(await page.evaluate(stores),beforeExport);
+ await expectUnchanged(page,beforeExport,observedEvents,'EXPORT',mark);
  mark('FIXTURE_RESTORATION');
  await page.evaluate(fixturePut,{row:control,owner});
- assert.deepEqual(await page.evaluate(stores),before);
+ await expectUnchanged(page,before,observedEvents,'RESTORED',mark);
  return {width,cases:{...evidence,'import-unchanged':true,'export-rejected':true},downloads:0,fixtureRestored:true};
 }
 const idArg=owner=>owner;

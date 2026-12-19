@@ -84,7 +84,7 @@ jobs:
           97a677ff85e966b13aea233242571a34abdcb7862991f897f9f34de4a8c8b3ab  fifth-browser-review/runner-preflight.mjs.txt
           d8cb5d73e633051c1b7f5b1a7fe268d7bd322ab85a483039443fdb7ea6dea9fc  jpeg-browser-review/baseline.jpg
           8414fe00adddafc9d02d39d801f96d150c1c7dde5ba1dfafa06b3db3a2066ff7  jpeg-browser-review/forged-eoi.jpg
-          8d1aceb1980c31a1ffff9adfb545f1881b0af16ba00db5730bb6b08990a19adb  jpeg-browser-review/jpeg-caller.mjs
+          e5127095931e87569761b92d8848ba6a27054b5a7ff1fa571334aa0e5e15ff4a  jpeg-browser-review/jpeg-caller.mjs
           5d40de4799bf5f475cab28838b9be0d0fc364d75124007e3af41c97230fcb889  jpeg-browser-review/runner.mjs
           d7b9d56acf90586db46a489889d5db7f76e5b796865bf9a1b527242ad8a73844  jpeg-browser-review/truncated-entropy.jpg
           EXACT_INPUTS
