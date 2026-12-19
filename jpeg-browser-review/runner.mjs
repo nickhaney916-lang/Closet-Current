@@ -119,7 +119,8 @@ async function main(){
      }catch{failedRoutes++;await route.abort().catch(()=>{});}
     });
     const page=await context.newPage();
-    const result=await verifyJpegRejections({page,width,origin:ownOrigin,owner,credentials,assertActualRenderer});
+    const result=await verifyJpegRejections({page,width,origin:ownOrigin,owner,credentials,assertActualRenderer,mark:label=>{stage='CHROMIUM_'+width+'_'+label;}});
+    stage='CHROMIUM_'+width+'_TRANSPORT_RECEIPT';
     assert.equal(failedRoutes,0);
     assert.equal(backendError,0);
     assert.equal(login,1);

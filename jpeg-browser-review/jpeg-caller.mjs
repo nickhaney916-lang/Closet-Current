@@ -43,36 +43,60 @@ async function fixturePut({row,owner}){
  });
 }
 
-export async function verifyJpegRejections({page,width,origin,owner,credentials,assertActualRenderer}){
+export async function verifyJpegRejections({page,width,origin,owner,credentials,assertActualRenderer,mark}){
  assert([320,390,430].includes(width));
  const baseline=await readFile(new URL('baseline.jpg',import.meta.url));
  const malformed=Object.fromEntries(await Promise.all(cases.map(async name=>[name,await readFile(new URL(name+'.jpg',import.meta.url))])));
+ mark('PAGE_LOAD');
  await page.goto(origin+'/index.html',{waitUntil:'domcontentloaded'});
+ mark('SANDBOX');
  await assertActualRenderer();
+ mark('SIGNED_LOGIN');
  await page.locator('#authEmail').fill(credentials.email);
  await page.locator('#authPassword').fill(credentials.password);
  await page.locator('#authSubmit').click();
  await page.waitForFunction(id=>window.closetAuth?.user?.id===id&&db?.name==='closet-current-user-'+id&&
   !document.querySelector('#appShell')?.hidden,idArg(owner),{timeout:30000});
+ mark('FRESH_OWNER');
  assert.deepEqual((await page.evaluate(stores)).items,[]);
  const control=fixtureRow(owner,baseline);
+ mark('CONTROL_FIXTURE');
  await page.evaluate(fixturePut,{row:control,owner});
+ mark('BACKUP_CONTROLS');
  await page.locator('nav.main-nav button.tab[data-view="closet"]').click();
  await page.locator('details.closet-backup summary').click();
  let dialogs=0,downloads=0;
  page.on('dialog',async d=>{dialogs++;await d.dismiss();});
  page.on('download',async d=>{downloads++;await d.cancel().catch(()=>{});});
+ mark('CONTROL_SNAPSHOT');
  const before=await page.evaluate(stores);
  assert.equal(before.items.length,1);
  assert.equal(before.items[0].originalPhoto.image,control.originalPhoto.image);
  const evidence={};
  for(const name of cases){
+  const prefix=name==='truncated-entropy'?'TRUNCATED':'EARLY_END';
+  mark(prefix+'_SELECT');
   const incoming=fixtureRow(owner,malformed[name],'jpeg-malformed-import');
   await page.evaluate(()=>{document.querySelector('#message').textContent='';});
   await page.locator('#import').setInputFiles({name:name+'.json',mimeType:'application/json',
    buffer:Buffer.from(JSON.stringify(asBackup(owner,incoming)))});
-  await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.trim()==='LEGACY_ATOMIC_INVALID_JPEG_BYTES'&&
+  mark(prefix+'_REJECTION');
+  await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.trim()&&
    !document.querySelector('#import')?.disabled,null,{timeout:18000});
+  const importMessage=(await page.locator('#message').textContent())?.trim();
+  if(importMessage!=='LEGACY_ATOMIC_INVALID_JPEG_BYTES'){
+   if(importMessage?.match(/^LEGACY_ATOMIC_[A-Z_]+$/)){
+    const publicLabels={
+     LEGACY_ATOMIC_INVALID_JPEG:'BAD_ENCODING',LEGACY_ATOMIC_JPEG_SHA_MISMATCH:'WRONG_HASH',
+     LEGACY_ATOMIC_INVALID_BACKUP:'BACKUP_SHAPE',LEGACY_ATOMIC_INVALID_GARMENT:'GARMENT_SHAPE',
+     LEGACY_ATOMIC_SIGNED_OWNER_REQUIRED:'OWNER_REQUIRED'
+    };
+    mark(prefix+'_'+(publicLabels[importMessage]||'OTHER'));
+   }else if(dialogs)mark(prefix+'_UNEXPECTED_CONFIRM');
+   else mark(prefix+'_OTHER');
+   throw Error('import did not report canonical JPEG rejection');
+  }
+  mark(prefix+'_UNCHANGED');
   assert.deepEqual(await page.evaluate(stores),before);
   assert.equal(dialogs,0);
   assert.equal(downloads,0);
@@ -80,17 +104,30 @@ export async function verifyJpegRejections({page,width,origin,owner,credentials,
  }
  // Insert a damaged synthetic original only into this disposable fixture DB
  // so the actual exporter must read and reject it. No product write is patched.
- const broken=fixtureRow(owner,malformed['forged-eoi'],control.id);
+ mark('EXPORT_ORIGINAL_FIXTURE');
+ const damaged=fixtureRow(owner,malformed['forged-eoi'],control.id);
+ // Keep the display JPEG valid so the original-file check is isolated.
+ const broken={...control,sourceSHA256:damaged.sourceSHA256,originalPhoto:damaged.originalPhoto};
  await page.evaluate(fixturePut,{row:broken,owner});
  const beforeExport=await page.evaluate(stores);
  assert.equal(beforeExport.items[0].originalPhoto.sha256,broken.originalPhoto.sha256);
  assert.equal(beforeExport.items[0].originalPhoto.image,broken.originalPhoto.image);
  await page.evaluate(()=>{document.querySelector('#message').textContent='';});
+ mark('EXPORT_INVOKE');
  await page.locator('#export').click();
- await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.includes('M3_EXPORT_INVALID_JPEG_BYTES')===true&&
+ mark('EXPORT_REJECTION');
+ await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.trim()&&
   !document.querySelector('#export')?.disabled,null,{timeout:18000});
+ const exportMessage=(await page.locator('#message').textContent())?.trim()||'';
+ if(!exportMessage.includes('M3_EXPORT_INVALID_JPEG_BYTES')){
+  mark(downloads?'EXPORT_UNEXPECTED_DOWNLOAD':exportMessage.includes('M3_EXPORT_PHOTO_SHA_MISMATCH')?
+   'EXPORT_WRONG_HASH':exportMessage.includes('Wardrobe recovery required')?'EXPORT_WARDROBE_GUARD':'EXPORT_OTHER');
+  throw Error('export did not report canonical JPEG rejection');
+ }
+ mark('EXPORT_UNCHANGED');
  assert.equal(downloads,0);
  assert.deepEqual(await page.evaluate(stores),beforeExport);
+ mark('FIXTURE_RESTORATION');
  await page.evaluate(fixturePut,{row:control,owner});
  assert.deepEqual(await page.evaluate(stores),before);
  return {width,cases:{...evidence,'import-unchanged':true,'export-rejected':true},downloads:0,fixtureRestored:true};
