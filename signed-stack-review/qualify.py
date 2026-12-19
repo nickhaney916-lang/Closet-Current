@@ -2,6 +2,7 @@
 """Disposable Auth startup qualification; not an application acceptance test."""
 import base64, hashlib, hmac, json, os, re, secrets, shutil, signal, shlex, subprocess, sys, tempfile, time
 from pathlib import Path
+from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 LOCK=json.loads(Path(__file__).with_name('images.json').read_text())
@@ -45,8 +46,9 @@ GUARD_REASONS=frozenset({
     'UNAPPROVED_DOCKER_OPERATION','START_TARGET','ROLE_UNKNOWN','PROJECT_LABEL',
     'CONFIG_IMAGE','CONTAINER_ISOLATION','HOST_SCOPE','DOCKER_SOCKET_MOUNT',
     'PORT_INTENT','DOCKER_ENDPOINT_OVERRIDE','EMPTY_DOCKER_COMMAND',
+    'MIGRATION_SHAPE','MIGRATION_DB_SCOPE','MIGRATION_AUTH_SCOPE','MIGRATION_IMAGE','MIGRATION_ORDER',
 })
-TRACE_TAGS=GUARD_REASONS | {'PROXY_ENTERED','CACHE_INSPECT','CREATE_ENTERED','START_ENTERED','DOCKER_CHILD_FAILED','PROXY_INTERNAL'}
+TRACE_TAGS=GUARD_REASONS | {'PROXY_ENTERED','CACHE_INSPECT','CREATE_ENTERED','START_ENTERED','DOCKER_CHILD_FAILED','PROXY_INTERNAL','MIGRATION_STORAGE','MIGRATION_AUTH'}
 
 def trace(code):
     path=os.environ.get('QUAL_TRACE')
@@ -81,13 +83,68 @@ def report_start(e,w):
     except (OSError,UnicodeError): n=0
     print(f'STACK_START_DIAGNOSTIC reason={startup_reason(e)} proxy={t} guarded_starts={n}/6')
 
+MIGRATIONS = {
+    'storage': ('node', 'dist/scripts/migrate-call.js'),
+    'auth': ('gotrue', 'migrate'),
+}
+MIGRATION_ENV = {
+    'storage': ('DB_INSTALL_ROLES','DB_MIGRATIONS_FREEZE_AT','ANON_KEY','SERVICE_KEY',
+                'AUTH_JWT_SECRET','DATABASE_URL','UPLOAD_FILE_SIZE_LIMIT','STORAGE_BACKEND',
+                'STORAGE_FILE_BACKEND_PATH','TENANT_ID','SERVER_REGION','STORAGE_S3_REGION','STORAGE_S3_BUCKET'),
+    'auth': ('API_EXTERNAL_URL','GOTRUE_LOG_LEVEL','GOTRUE_DB_DRIVER',
+             'GOTRUE_DB_DATABASE_URL','GOTRUE_SITE_URL','GOTRUE_JWT_SECRET'),
+}
+
+def migration_plan(args, project, network, network_id, env):
+    # Parse the pinned CLI's *full* ordered argv; do not forward arbitrary Docker options.
+    require(bool(re.fullmatch(r'closet-acceptance-[0-9a-f]{16}',project)), 'MIGRATION_SHAPE')
+    require(args[:3]==['run','--rm','--network'] and len(args)>4 and args[3] in (network,network_id), 'MIGRATION_SHAPE')
+    for role,cmd in MIGRATIONS.items():
+        keys=MIGRATION_ENV[role]
+        envflags=[v for key in keys for v in ('-e',key)]
+        labels=['--label','com.supabase.cli.project='+project,'--label','com.docker.compose.project='+project]
+        ref=IMAGES[role]['reference']
+        expected=['run','--rm','--network',args[3],'--add-host','host.docker.internal:host-gateway',*envflags,*labels,ref,*cmd]
+        if args!=expected:
+            continue
+        vals={key:env.get(key,'') for key in keys}
+        d=urlsplit(vals['DATABASE_URL' if role=='storage' else 'GOTRUE_DB_DATABASE_URL'])
+        require(d.scheme in ('postgres','postgresql') and d.hostname=='supabase_db_'+project and
+                d.port==5432 and d.path=='/postgres' and d.username=='supabase_'+role+'_admin' and bool(d.password) and
+                not d.query and not d.fragment,'MIGRATION_DB_SCOPE')
+        if role=='storage':
+            require(vals['STORAGE_BACKEND']=='file' and vals['STORAGE_FILE_BACKEND_PATH']=='/mnt' and
+                    vals['DB_INSTALL_ROLES']=='false','MIGRATION_SHAPE')
+        else:
+            require(vals['API_EXTERNAL_URL'] in (HOST+'/auth/v1','http://localhost:54321/auth/v1') and
+                    vals['GOTRUE_SITE_URL']=='http://127.0.0.1:3000' and vals['GOTRUE_DB_DRIVER']=='postgres','MIGRATION_AUTH_SCOPE')
+        # Drop the host-gateway alias; jobs use only project network DNS. No host mounts or published ports.
+        scoped=['run','--rm','--pull=never','--network',network,*envflags,*labels,ref,*cmd]
+        return role,scoped,{**vals,'PATH':'/usr/bin:/bin','HOME':env['HOME']}
+    raise RuntimeError('MIGRATION_SHAPE')
+
+def guarded_migration(args,project,net,netid):
+    role,scoped,vals=migration_plan(args,project,net,netid,os.environ)
+    marks=Path(os.environ['QUAL_STARTS']).with_name('migration-receipts')
+    seen=marks.read_text().splitlines() if marks.exists() else []
+    require(seen==([] if role=='storage' else ['storage:attempt','storage:ok']),'MIGRATION_ORDER')
+    require(docker('image','inspect','--format','{{.Id}} {{.Os}}/{{.Architecture}}',IMAGES[role]['reference'])==
+            IMAGES[role]['config_digest']+' linux/amd64','MIGRATION_IMAGE')
+    with marks.open('a',encoding='ascii') as f:f.write(role+':attempt'+chr(10))
+    trace('MIGRATION_'+role.upper())
+    docker(*scoped,limit=80,env=vals)
+    with marks.open('a',encoding='ascii') as f:f.write(role+':ok'+chr(10))
+
 def container_wrapper(args):
     # Force local-only Docker. No implicit pulls, arbitrary run, or unverified start.
     project=os.environ['QUAL_PROJECT']; net=os.environ['QUAL_NETWORK']; netid=os.environ['QUAL_NETWORK_ID']
     trace('PROXY_ENTERED')
     require(bool(args),'EMPTY_DOCKER_COMMAND')
     if args[:2]==['image','inspect']: trace('CACHE_INSPECT')
-    if args[0] in ('run','pull','build','compose','context','load','import','plugin','login') or args[:2] in (['image','pull'],['container','run'],['container','start'],['container','create']):
+    if args[0]=='run':
+        guarded_migration(args,project,net,netid)
+        return
+    if args[0] in ('pull','build','compose','context','load','import','plugin','login') or args[:2] in (['image','pull'],['container','run'],['container','start'],['container','create']):
         raise RuntimeError('UNAPPROVED_DOCKER_OPERATION')
     if args[0]=='create':
         trace('CREATE_ENTERED')
@@ -208,6 +265,8 @@ enabled = false
             except (subprocess.SubprocessError,OSError) as e:
                 report_start(e,w)
                 raise
+            require(starts.with_name('migration-receipts').read_text().splitlines()==
+                    ['storage:attempt','storage:ok','auth:attempt','auth:ok'],'MIGRATION_RECEIPTS')
             stage='LIVE_ISOLATION'
             def live():
                 read_guard()
@@ -248,7 +307,7 @@ enabled = false
                 except Exception: clean=False
             if not clean: print('HOLD CLEANUP_NOT_VERIFIED')
             if success and clean:
-                print('DISPOSABLE_SIGN_IN_OK roles=6 loopback=true')
+                print('DISPOSABLE_SIGN_IN_OK roles=6 ordered_migrations=2 loopback=true')
                 print('SCOPED_CLEANUP_OK CHROMIUM=NOT_RUN FIFTH_ROLLBACK=NOT_RUN')
                 return 0
     return 78

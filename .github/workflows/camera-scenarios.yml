@@ -59,7 +59,7 @@ jobs:
           cd "$original"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sha256sum -c --status <<'EXACT_INPUTS'
-          ea3f53fbd8d4212d3403178d4b5b366d74f506a821c98270a5b6383312a70bd8  signed-stack-review/qualify.py
+          75f1f2dc403c088fd8548e14f5a8d9b7a4f0fd217b9cae715fcb73f472f82fa2  signed-stack-review/qualify.py
           d1742f152bc0bfaf35661a0fa7c9312d12e6824e7f1ef7c620781b57277ce453  signed-stack-review/images.json
           EXACT_INPUTS
           phase=DISPOSABLE_SIGNED_STACK
