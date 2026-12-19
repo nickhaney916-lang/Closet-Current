@@ -89,22 +89,74 @@ def child(directory, host_net):
                 raise RuntimeError("fixture adapter cleanup incomplete")
     print("NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1")
 
+def command_class(exc):
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "TIMED_OUT"
+    if isinstance(exc, FileNotFoundError):
+        return "COMMAND_UNAVAILABLE"
+    if not isinstance(exc, subprocess.CalledProcessError):
+        return "INVOCATION_FAILED"
+    data = (exc.stderr or b"")[:32768]
+    if isinstance(data,str):
+        data = data.encode(errors="replace")
+    if b"No such file or directory" in data or b"executable file not found" in data:
+        return "LOCAL_SOCKET_OR_BINARY_MISSING"
+    if b"no password supplied" in data or b"authentication failed" in data:
+        return "LOCAL_DB_AUTH_REFUSED"
+    if b"Disposable catalog precondition failed" in data:
+        return "CATALOG_PRECONDITION_REFUSED"
+    if b"Disposable catalog readback failed" in data:
+        return "CATALOG_READBACK_REFUSED"
+    codes = re.findall(rb"(?:ERROR|FATAL):\s+([0-9A-Z]{5}):",data)
+    allowed = {
+        b"42501":"INSUFFICIENT_PRIVILEGE", b"42883":"UNDEFINED_FUNCTION",
+        b"42703":"UNDEFINED_COLUMN", b"42P01":"UNDEFINED_RELATION",
+        b"42804":"DATATYPE_MISMATCH", b"42601":"SQL_SYNTAX",
+        b"23503":"FOREIGN_KEY_CONSTRAINT", b"23505":"DUPLICATE_KEY",
+        b"42710":"DUPLICATE_OBJECT", b"42P07":"DUPLICATE_RELATION",
+        b"28P01":"LOCAL_DB_AUTH_REFUSED", b"28000":"LOCAL_DB_AUTH_REFUSED",
+    }
+    return allowed.get(codes[0], "COMMAND_REFUSED") if codes else "COMMAND_REFUSED"
+
+def checked_command(stage, argv, **kwargs):
+    try:
+        return run(argv, **kwargs)
+    except (OSError,subprocess.SubprocessError) as exc:
+        print(f"STORAGE_REASON {stage} {command_class(exc)}")
+        raise ValueError(stage) from None
+
 def supervise(*, owner, body, anon, db_id, sql_directory):
     if not re.fullmatch(r"[0-9a-f]{64}", db_id):
         raise ValueError("database container full ID required")
-    catalog = compose(sql_directory)
-    run(["/usr/bin/docker","--host","unix:///var/run/docker.sock","exec","-i",db_id,
-         "psql","-X","-w","-h","/var/run/postgresql","-U","postgres","-d","postgres",
-         "-v","ON_ERROR_STOP=1","-q"], input=catalog, timeout=35)
+    print("STORAGE_STAGE PINNED_CATALOG_INPUT")
+    try:
+        catalog = compose(sql_directory)
+    except (ValueError,OSError):
+        print("STORAGE_REASON PINNED_CATALOG_INPUT INPUT_UNAVAILABLE_OR_MISMATCH")
+        raise
+    psql = ["/usr/bin/docker","--host","unix:///var/run/docker.sock","exec","-i",db_id,
+            "psql","-X","-w","-h","/var/run/postgresql","-U","postgres","-d","postgres",
+            "-v","ON_ERROR_STOP=1","-v","VERBOSITY=verbose","-q"]
+    print("STORAGE_STAGE LOCAL_DB_CONNECTION")
+    probe = checked_command("LOCAL_DB_CONNECTION",psql+["-At","-c",
+        "select current_setting('server_version_num'), current_database(), current_user, inet_server_addr() is null"],
+        timeout=12)
+    if probe.strip()!=b"170012|postgres|postgres|t":
+        print("STORAGE_REASON LOCAL_DB_CONNECTION IDENTITY_OR_SOCKET_MISMATCH")
+        raise ValueError("LOCAL_DB_CONNECTION")
+    print("STORAGE_STAGE ATOMIC_CATALOG")
+    checked_command("ATOMIC_CATALOG",psql,input=catalog,timeout=35)
     print("DISPOSABLE_BACKUP_CATALOG_OK pinned_inputs=2")
     host_net = os.readlink("/proc/self/ns/net")
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="cc-net-",dir="/tmp") as tmp:
         w = Path(tmp)
         (w/"inputs.json").write_text(json.dumps({"owner":owner,"body":body,"anon":anon}))
-        run(["/usr/bin/openssl","req","-x509","-newkey","ec","-pkeyopt","ec_paramgen_curve:prime256v1",
+        print("STORAGE_STAGE FIXTURE_TLS")
+        checked_command("FIXTURE_TLS",["/usr/bin/openssl","req","-x509","-newkey","ec","-pkeyopt","ec_paramgen_curve:prime256v1",
              "-nodes","-keyout",str(w/"key.pem"),"-out",str(w/"cert.pem"),"-days","1",
              "-subj","/CN="+HOST,"-addext","subjectAltName=DNS:"+HOST],timeout=8)
+        print("STORAGE_STAGE PRIVATE_RELAY")
         relay = subprocess.Popen(["/usr/bin/python3","-B",str(HERE/"relay.py"),tmp],
                                  env=SAFE_ENV,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         try:
@@ -117,7 +169,8 @@ def supervise(*, owner, body, anon, db_id, sql_directory):
             else:
                 raise ValueError("private relay socket did not start")
             uid,gid = str(os.getuid()),str(os.getgid())
-            result = run(["/usr/bin/sudo","-n","/usr/bin/unshare","--net","/bin/bash","-ec",'''
+            print("STORAGE_STAGE ISOLATED_NAMESPACE_WITNESS")
+            result = checked_command("ISOLATED_NAMESPACE_WITNESS",["/usr/bin/sudo","-n","/usr/bin/unshare","--net","/bin/bash","-ec",'''
                 /usr/sbin/ip link set lo up
                 exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
                      /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /usr/bin/python3 -B "$3" --child "$4" "$5"

@@ -285,18 +285,21 @@ enabled = false
             user=auth_request(opener,'/user',anon,token=login['access_token'])
             require(bool(re.fullmatch(r'[a-f0-9-]{36}',user['id'])) and user['id']==login['user']['id']==account['user']['id'],'AUTH_PRINCIPAL_MATCH')
             live()
-            stage='DISPOSABLE_SIGNED_STORAGE'
+            stage='STORAGE_DB_INSPECT'
             # Scope the one catalog input to the already validated disposable DB.
             db_name='supabase_db_'+project
             db=json.loads(docker('inspect',db_name))
+            stage='STORAGE_DB_SCOPE'
             require(len(db)==1 and validate(db[0],project,network,nid,True)=='db','STORAGE_DB_IDENTITY')
+            stage='STORAGE_MODULE_LOAD'
             sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'signed-storage-review'))
             from storage_lane import supervise
+            stage='DISPOSABLE_SIGNED_STORAGE'
             supervise(owner=user['id'],body=body,anon=anon,db_id=db[0]['Id'],
                       sql_directory=Path(sys.argv[2])/'supabase')
             live()
             success=True
-        except (RuntimeError,KeyError,ValueError,OSError,subprocess.SubprocessError):
+        except (RuntimeError,KeyError,ValueError,OSError,ImportError,subprocess.SubprocessError):
             print('HOLD '+stage)
         finally:
             clean=True
@@ -313,9 +316,13 @@ enabled = false
                         require(scoped_net==nid,'FOREIGN_NETWORK')
                         docker('network','rm',nid)
                     require(not docker('network','ls','-q','--filter','label='+label),'RESIDUAL_NETWORK')
-                    for chain,rule in reversed(applied): command([*fw,'-D',chain,*rule])
+                    for chain,rule in reversed(applied):
+                        command([*fw,'-D',chain,*rule])
+                        checked=subprocess.run([*fw,'-C',chain,*rule],timeout=10,capture_output=True)
+                        require(checked.returncode==1,'FIREWALL_CLEANUP_READBACK')
                 except Exception: clean=False
             if not clean: print('HOLD CLEANUP_NOT_VERIFIED')
+            elif created and started: print('STACK_CLEANUP_VERIFIED containers=0 volumes=0 networks=0 scoped_rules=0')
             if success and clean:
                 print('DISPOSABLE_SIGN_IN_OK roles=6 ordered_migrations=2 loopback=true')
                 print('SCOPED_CLEANUP_OK CHROMIUM=NOT_RUN FIFTH_ROLLBACK=NOT_RUN')

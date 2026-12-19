@@ -67,7 +67,7 @@ jobs:
           test -z "$(git -C _adopted status --porcelain --untracked-files=no)"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sha256sum -c --status <<'EXACT_INPUTS'
-          afe3e8291ad3f081f25abdda0d0359355f1f1424593795376bbb5ba99f02f134  signed-stack-review/qualify.py
+          8b9ed5793561dcba0e868bbcc33c7cd8458ce229e68a209618f7089affcc78f2  signed-stack-review/qualify.py
           d1742f152bc0bfaf35661a0fa7c9312d12e6824e7f1ef7c620781b57277ce453  signed-stack-review/images.json
           ca94ff5a03ed14180cf515c0d97272188598f31cf67905bfd84052d7f7ade1cd  signed-storage-review/adapter.py
           7b28ce62334d5e23af851867dffe5e64e00063a46430700b680c37af3b26d662  signed-storage-review/catalog.py
@@ -75,7 +75,7 @@ jobs:
           126fc916eea522c989afa7a85a2ccc7d4404382d67012a7bc53df5825df58b1c  signed-storage-review/fixture_witness.py
           a09c558b9dfded921b1c544969a1592b5105d2f9a6b6d4ebfee7cebb0890e637  signed-storage-review/namespace_guard.py
           4ff061273659e6dd3afd83c65c3efc9ed38addc2eeb0b50854a4f890925cfc59  signed-storage-review/relay.py
-          6f7cc1f67939dd7e4460ba8be7b8fad7d66e4aa1a83147a469ad9f0ac3b7f720  signed-storage-review/storage_lane.py
+          dc202a56aef4bc0541bdb1eca8a0b3249892039426cb8ed7c44257b87174c5d4  signed-storage-review/storage_lane.py
           EXACT_INPUTS
           phase=DISPOSABLE_SIGNED_STACK
           python3 -B signed-stack-review/qualify.py "$w/supabase" "$original/_adopted"
