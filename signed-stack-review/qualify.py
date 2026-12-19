@@ -334,7 +334,7 @@ enabled = false
             elif created and started: print('STACK_CLEANUP_VERIFIED containers=0 volumes=0 networks=0 scoped_rules=0')
             if success and clean:
                 print('DISPOSABLE_SIGN_IN_OK roles=6 ordered_migrations=2 loopback=true')
-                print('SCOPED_CLEANUP_OK CHROMIUM=THREE_WIDTHS FIFTH_ROLLBACK=PASS')
+                print('SCOPED_CLEANUP_OK CHROMIUM=THREE_WIDTHS JPEG_REJECTIONS=PASS FIFTH_ROLLBACK=NOT_RERUN')
                 return 0
     return 78
 

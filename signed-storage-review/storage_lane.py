@@ -92,30 +92,31 @@ def child(directory, host_net, browser_root):
             expected={'qualificationOnly':True,'appTestsRun':0,'chromium':'141.0.7390.37',
                       'chromiumSandboxEvidence':True,'scope':'chromium-only','loopbackOnly':True}
             if pre.returncode!=0 or not (0<len(pre.stdout)<4096):
-                print("FIFTH_CHROMIUM_HOLD SANDBOX_PREFLIGHT")
+                print("JPEG_CHROMIUM_HOLD SANDBOX_PREFLIGHT")
                 return 78
             got=json.loads(pre.stdout)
             if got!=expected or any(type(got[k])!=type(v) for k,v in expected.items()):
-                print("FIFTH_CHROMIUM_HOLD SANDBOX_RECEIPT")
+                print("JPEG_CHROMIUM_HOLD SANDBOX_RECEIPT")
                 return 78
             result=invoke("runner.mjs",[str(w/"browser-roster.json"),str(browser_root/"app/dist"),
                                        str(w/"cert.pem"),str(server.server_port)],350)
             if result.returncode!=0 or len(result.stdout)>8192:
                 tags={b"INPUT",b"BROWSER_START",b"CHROMIUM_320",b"CHROMIUM_390",b"CHROMIUM_430",b"ALL_THREE_WIDTHS"}
                 for line in result.stdout[:8192].splitlines():
-                    if line.startswith(b"FIFTH_CHROMIUM_HOLD ") and line.split()[-1] in tags:
+                    if line.startswith(b"JPEG_CHROMIUM_HOLD ") and line.split()[-1] in tags:
                         print(line.decode("ascii"))
-                print("FIFTH_CHROMIUM_HOLD BROWSER_RESULT")
+                print("JPEG_CHROMIUM_HOLD BROWSER_RESULT")
                 return 78
             lines=result.stdout.splitlines()
-            prefix=b"FIFTH_CHROMIUM_WIDTH_OK "
+            prefix=b"JPEG_CHROMIUM_WIDTH_OK "
             if len(lines)!=3 or not all(line.startswith(prefix) for line in lines):
                 raise ValueError("browser receipt count")
             for row,width in zip(lines,(320,390,430),strict=True):
-                expected={'width':width,'commits':1,'refreshFaults':1,'closedHandle':True,
-                          'lockedWriteAttempts':0,'originalJpegs':2,'signedOwnerReload':True,'organizationMatch':True}
+                expected={'width':width,'cases':{'truncated-entropy':True,'forged-eoi':True,'import-unchanged':True,'export-rejected':True},
+                          'downloads':0,'fixtureRestored':True}
                 got=json.loads(row[len(prefix):])
-                if got!=expected or any(type(got[k])!=type(v) for k,v in expected.items()):
+                if (got!=expected or any(type(got[k])!=type(v) for k,v in expected.items())
+                    or any(type(v) is not bool for v in got['cases'].values())):
                     raise ValueError("browser receipt mismatch")
             require_isolated(host_net)
         finally:
@@ -124,7 +125,7 @@ def child(directory, host_net, browser_root):
             if thread.is_alive():
                 raise RuntimeError("fixture adapter cleanup incomplete")
     print("NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1")
-    print("FIFTH_SIGNED_CHROMIUM_OK widths=320,390,430 commits=3 faults=3 exact_jpegs=6")
+    print("JPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0")
     return 0
 
 def command_class(exc):
@@ -247,12 +248,12 @@ def supervise(*, owner, body, anon, db_id, sql_directory, browser_root, roster):
                      /usr/bin/python3 -B "$3" --child "$4" "$5" "$6"
             ''',"_",uid,gid,str(Path(__file__).resolve()),tmp,host_net,str(browser_root)],
                 timeout=525,env=SAFE_ENV,capture_output=True)
-            expected=b"NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1\nFIFTH_SIGNED_CHROMIUM_OK widths=320,390,430 commits=3 faults=3 exact_jpegs=6"
+            expected=b"NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1\nJPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0"
             if proc.returncode!=0 or proc.stdout.strip()!=expected:
                 allowed={b"SANDBOX_PREFLIGHT",b"SANDBOX_RECEIPT",b"INPUT",b"BROWSER_START",
                          b"CHROMIUM_320",b"CHROMIUM_390",b"CHROMIUM_430",b"ALL_THREE_WIDTHS",b"BROWSER_RESULT"}
                 for row in proc.stdout[:8192].splitlines():
-                    if row.startswith(b"FIFTH_CHROMIUM_HOLD ") and row.split()[-1] in allowed:
+                    if row.startswith(b"JPEG_CHROMIUM_HOLD ") and row.split()[-1] in allowed:
                         print(row.decode("ascii"))
                 raise ValueError("namespace result incomplete")
         finally:
@@ -267,7 +268,7 @@ def supervise(*, owner, body, anon, db_id, sql_directory, browser_root, roster):
             if (w/"gateway.sock").exists():
                 raise ValueError("private relay socket not removed")
         print("NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1")
-        print("FIFTH_SIGNED_CHROMIUM_OK widths=320,390,430 commits=3 faults=3 exact_jpegs=6")
+        print("JPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0")
         print("TRANSPORT_CLEANUP_OK")
 
 if __name__ == "__main__":
