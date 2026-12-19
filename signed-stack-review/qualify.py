@@ -285,6 +285,16 @@ enabled = false
             user=auth_request(opener,'/user',anon,token=login['access_token'])
             require(bool(re.fullmatch(r'[a-f0-9-]{36}',user['id'])) and user['id']==login['user']['id']==account['user']['id'],'AUTH_PRINCIPAL_MATCH')
             live()
+            stage='DISPOSABLE_SIGNED_STORAGE'
+            # Scope the one catalog input to the already validated disposable DB.
+            db_name='supabase_db_'+project
+            db=json.loads(docker('inspect',db_name))
+            require(len(db)==1 and validate(db[0],project,network,nid,True)=='db','STORAGE_DB_IDENTITY')
+            sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'signed-storage-review'))
+            from storage_lane import supervise
+            supervise(owner=user['id'],body=body,anon=anon,db_id=db[0]['Id'],
+                      sql_directory=Path(sys.argv[2])/'supabase')
+            live()
             success=True
         except (RuntimeError,KeyError,ValueError,OSError,subprocess.SubprocessError):
             print('HOLD '+stage)

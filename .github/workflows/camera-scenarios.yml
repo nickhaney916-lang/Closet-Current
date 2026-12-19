@@ -1,4 +1,4 @@
-name: Closet Current disposable signed stack qualification
+name: Closet Current disposable signed storage qualification
 on: workflow_dispatch
 permissions:
   contents: read
@@ -14,7 +14,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Qualify real sign-in and cleanup on the isolated stack
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 4d6707271af689941169cb9baa9a6867eefdab5c
+          persist-credentials: false
+          path: _adopted
+      - name: Qualify signed backup transport without launching Chromium
         shell: bash
         run: |
           set -euo pipefail
@@ -57,10 +62,20 @@ jobs:
           test "$(env -i PATH=/usr/bin:/bin HOME="$w/home" SUPABASE_TELEMETRY_DISABLED=true timeout 8 ./supabase --version 2>"$w/cli.log")" = 3.6.0
           phase=REVIEW_INPUTS
           cd "$original"
+          test "$(git -C _adopted rev-parse HEAD)" = 4d6707271af689941169cb9baa9a6867eefdab5c
+          test "$(git -C _adopted rev-parse 'HEAD^{tree}')" = f8a78d0953e0f22aa7cb1f9ced79248c822c1b71
+          test -z "$(git -C _adopted status --porcelain --untracked-files=no)"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sha256sum -c --status <<'EXACT_INPUTS'
-          75f1f2dc403c088fd8548e14f5a8d9b7a4f0fd217b9cae715fcb73f472f82fa2  signed-stack-review/qualify.py
+          afe3e8291ad3f081f25abdda0d0359355f1f1424593795376bbb5ba99f02f134  signed-stack-review/qualify.py
           d1742f152bc0bfaf35661a0fa7c9312d12e6824e7f1ef7c620781b57277ce453  signed-stack-review/images.json
+          ca94ff5a03ed14180cf515c0d97272188598f31cf67905bfd84052d7f7ade1cd  signed-storage-review/adapter.py
+          7b28ce62334d5e23af851867dffe5e64e00063a46430700b680c37af3b26d662  signed-storage-review/catalog.py
+          34795875f8c18fdc0540f115093f8a17d43eb40f91aeac5731fbd39f60882959  signed-storage-review/fixture.jpg
+          126fc916eea522c989afa7a85a2ccc7d4404382d67012a7bc53df5825df58b1c  signed-storage-review/fixture_witness.py
+          a09c558b9dfded921b1c544969a1592b5105d2f9a6b6d4ebfee7cebb0890e637  signed-storage-review/namespace_guard.py
+          4ff061273659e6dd3afd83c65c3efc9ed38addc2eeb0b50854a4f890925cfc59  signed-storage-review/relay.py
+          6f7cc1f67939dd7e4460ba8be7b8fad7d66e4aa1a83147a469ad9f0ac3b7f720  signed-storage-review/storage_lane.py
           EXACT_INPUTS
           phase=DISPOSABLE_SIGNED_STACK
-          python3 -B signed-stack-review/qualify.py "$w/supabase"
+          python3 -B signed-stack-review/qualify.py "$w/supabase" "$original/_adopted"
