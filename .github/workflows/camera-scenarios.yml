@@ -1,4 +1,4 @@
-name: Closet Current disposable signed storage qualification
+name: Closet Current fifth Chromium rollback only
 on: workflow_dispatch
 permissions:
   contents: read
@@ -9,7 +9,7 @@ jobs:
   signed-stack-live:
     if: github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1
     runs-on: ubuntu-22.04
-    timeout-minutes: 26
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -19,7 +19,10 @@ jobs:
           ref: 4d6707271af689941169cb9baa9a6867eefdab5c
           persist-credentials: false
           path: _adopted
-      - name: Qualify signed backup transport without launching Chromium
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.1'
+      - name: Verify fifth Chromium rollback on disposable signed storage
         shell: bash
         run: |
           set -euo pipefail
@@ -67,7 +70,7 @@ jobs:
           test -z "$(git -C _adopted status --porcelain --untracked-files=no)"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sha256sum -c --status <<'EXACT_INPUTS'
-          8b9ed5793561dcba0e868bbcc33c7cd8458ce229e68a209618f7089affcc78f2  signed-stack-review/qualify.py
+          2d09c1935d04eb7acc41df6f543f37fe1e8c18c67cdd8f56311011fc3a2c341a  signed-stack-review/qualify.py
           d1742f152bc0bfaf35661a0fa7c9312d12e6824e7f1ef7c620781b57277ce453  signed-stack-review/images.json
           ca94ff5a03ed14180cf515c0d97272188598f31cf67905bfd84052d7f7ade1cd  signed-storage-review/adapter.py
           7b28ce62334d5e23af851867dffe5e64e00063a46430700b680c37af3b26d662  signed-storage-review/catalog.py
@@ -75,7 +78,56 @@ jobs:
           126fc916eea522c989afa7a85a2ccc7d4404382d67012a7bc53df5825df58b1c  signed-storage-review/fixture_witness.py
           a09c558b9dfded921b1c544969a1592b5105d2f9a6b6d4ebfee7cebb0890e637  signed-storage-review/namespace_guard.py
           4ff061273659e6dd3afd83c65c3efc9ed38addc2eeb0b50854a4f890925cfc59  signed-storage-review/relay.py
-          dae3bc7ade296cb368ce17ad03b3f25b23f9ab9f7dfb88de00c7421d0efab681  signed-storage-review/storage_lane.py
+          74a4785826629165c996f4cf69b490b8639a4391ffa72e14c5f6355586e67f64  signed-storage-review/storage_lane.py
+          fc2ac24c2403be631a65e0ab9077b975b649082b7e31a70112604db5229ceb1d  fifth-browser-review/bottom.jpg
+          6339f0ffe745ceb3a19a569dda0ada2848a62cab67079d3283eeacda82a67a6a  fifth-browser-review/package-lock.json
+          e14cadf7a678e0174592796ddab93162969328d52da17ee13c6502854a35ce9e  fifth-browser-review/package.json
+          97a677ff85e966b13aea233242571a34abdcb7862991f897f9f34de4a8c8b3ab  fifth-browser-review/runner-preflight.mjs.txt
+          2aca8431e6afd516b2f0a3858000f4b74cf89b2ca39a6ebe0756b9d47b1500ec  fifth-browser-review/runner.mjs
+          e75b59ab97c18ff778b559b2c753a0d0cb24f32e5c088950879d66969c30cb1e  fifth-browser-review/top.jpg
+          d79973f36adb1a930b5071549b92fc8e6a4f339daf1a80e92290741190d362d4  fifth-browser-review/witness.mjs
           EXACT_INPUTS
+          phase=EXACT_BROWSER_PREP
+          bw="$w/browser"
+          mkdir -p "$bw/home" "$bw/app"
+          node_bin="$(command -v node)"
+          test "$("$node_bin" --version)" = v22.23.1
+          ln -s "$node_bin" "$bw/node"
+          cp fifth-browser-review/{package.json,package-lock.json,runner.mjs,witness.mjs,top.jpg,bottom.jpg} "$bw/"
+          cp fifth-browser-review/runner-preflight.mjs.txt "$bw/runner-preflight.mjs"
+          git -C _adopted ls-tree -r HEAD -- public scripts/build.mjs | awk '$1!="100644" && $1!="100755" {bad=1} END {exit (NR==0 || bad)}'
+          git -C _adopted archive HEAD -- public scripts/build.mjs | tar -x -C "$bw/app"
+          test "$(git hash-object "$bw/app/scripts/build.mjs")" = e03c7f9c034a9ca80e83c6577d8865fe9bb3e11c
+          (cd "$bw/app" && "$node_bin" scripts/build.mjs) >"$bw/build.log" 2>&1
+          (cd "$bw/app/dist" && LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) >"$bw/dist.sha256"
+          test "$(wc -l <"$bw/dist.sha256")" -eq 95
+          printf '%s  %s\n' 29c6589a9e97e1a017c8de9453ce03bec7042af1b392baa58614c89318709ccd "$bw/dist.sha256" | sha256sum -c --status -
+          node_dir="$(dirname "$node_bin")"
+          (cd "$bw" && env -i HOME="$bw/home" PATH="$node_dir:/usr/bin:/bin" npm ci --ignore-scripts --include=optional --no-audit --no-fund --registry=https://registry.npmjs.org/) >"$bw/prepare.log" 2>&1
+          # Check the published Linux x64 archive digests before extraction.
+          cdn=https://cdn.playwright.dev/dbazure/download/playwright/builds
+          pinned_unpack() {
+            local archive="$1" expected="$2" dest="$3"
+            printf '%s  %s\n' "$expected" "$archive" | sha256sum -c --status - || return 1
+            mkdir -p "$dest" && unzip -q "$archive" -d "$dest"
+          }
+          pinned_archive() {
+            local rel="$1" expected="$2" dest="$3" archive
+            archive="$(mktemp "$bw/browser-archive.XXXXXXXX")" || return 1
+            env -i PATH=/usr/bin:/bin HOME="$bw/home" curl --proto '=https' --proto-redir '=https' \
+              --fail --silent --show-error --location --max-redirs 4 --connect-timeout 10 \
+              --max-time 90 --max-filesize 250000000 --output "$archive" "$cdn/$rel" || return 1
+            pinned_unpack "$archive" "$expected" "$bw/browsers/$dest" && rm -f -- "$archive"
+          }
+          if ! {
+            pinned_archive chromium/1194/chromium-linux.zip 5ad70cf662e7090354edbe84e1a01ac531fd217f37f5001f0d2efbe0d152b396 chromium-1194 &&
+            pinned_archive chromium/1194/chromium-headless-shell-linux.zip d745c7210cc88b73c7991a22c9624819960d84bc3de77ac7336d2de841a8c91f chromium_headless_shell-1194 &&
+            pinned_archive ffmpeg/1011/ffmpeg-linux.zip ebc74fc5b94830176a3c2914ae96bd8bc7f6a91f4f33890230f84a172ee61ccc ffmpeg-1011 &&
+            test -x "$bw/browsers/chromium-1194/chrome-linux/chrome" &&
+            test -x "$bw/browsers/chromium_headless_shell-1194/chrome-linux/headless_shell"
+          } >>"$bw/prepare.log" 2>&1; then
+            echo "HOLD: exact Chromium archive setup did not verify."
+            exit 78
+          fi
           phase=DISPOSABLE_SIGNED_STACK
-          python3 -B signed-stack-review/qualify.py "$w/supabase" "$original/_adopted"
+          python3 -B signed-stack-review/qualify.py "$w/supabase" "$original/_adopted" "$bw"

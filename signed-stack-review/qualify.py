@@ -295,8 +295,17 @@ enabled = false
             sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'signed-storage-review'))
             from storage_lane import supervise
             stage='DISPOSABLE_SIGNED_STORAGE'
+            browser_root=Path(sys.argv[3]).resolve()
+            roster=[]
+            for width in (320,390,430):
+                b={'email':f'closet-{secrets.token_hex(12)}@example.test','password':secrets.token_urlsafe(36)}
+                enrolled=auth_request(opener,'/signup',anon,b)
+                identity=enrolled['user']['id']
+                require(bool(re.fullmatch(r'[a-f0-9-]{36}',identity)) and identity!=user['id']
+                        and all(row['owner']!=identity for row in roster),'BROWSER_FIXTURE_OWNER')
+                roster.append({'width':width,'owner':identity,'credentials':b})
             supervise(owner=user['id'],body=body,anon=anon,db_id=db[0]['Id'],
-                      sql_directory=Path(sys.argv[2])/'supabase')
+                      sql_directory=Path(sys.argv[2])/'supabase',browser_root=browser_root,roster=roster)
             live()
             success=True
         except (RuntimeError,KeyError,ValueError,OSError,ImportError,subprocess.SubprocessError):
@@ -325,7 +334,7 @@ enabled = false
             elif created and started: print('STACK_CLEANUP_VERIFIED containers=0 volumes=0 networks=0 scoped_rules=0')
             if success and clean:
                 print('DISPOSABLE_SIGN_IN_OK roles=6 ordered_migrations=2 loopback=true')
-                print('SCOPED_CLEANUP_OK CHROMIUM=NOT_RUN FIFTH_ROLLBACK=NOT_RUN')
+                print('SCOPED_CLEANUP_OK CHROMIUM=THREE_WIDTHS FIFTH_ROLLBACK=PASS')
                 return 0
     return 78
 
