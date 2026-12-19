@@ -14,6 +14,7 @@ on:
           - historical-second-import-320
           - m181-chromium-320
           - m181-chromium-wide
+          - cloud-fresh-chromium-320
           - ubuntu-inventory-preflight
           - wear-regression-node22
           - photo-regression-node22
@@ -741,3 +742,122 @@ jobs:
         env:
           APPROVED_LANE: ${{ inputs.lane }}
         run: bash ci-inputs/regression-ci-review/corrected-six-node22.sh
+  cloud-fresh-chromium-320:
+    if: inputs.lane == 'cloud-fresh-chromium-320' && github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref_protected
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 4d6707271af689941169cb9baa9a6867eefdab5c
+          persist-credentials: false
+          path: _adopted
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.1'
+      - name: Restore ordinary synthetic cloud backup in a fresh 320 px Chromium profile
+        shell: bash
+        env:
+          APPROVED_LANE: ${{ inputs.lane }}
+        run: |
+          set -euo pipefail
+          umask 077
+          export LC_ALL=C
+          phase=EXACT_INPUTS
+          trap 'printf "HOLD: %s\n" "$phase"; exit 78' ERR
+          test "$APPROVED_LANE" = cloud-fresh-chromium-320
+          test "$GITHUB_REPOSITORY" = nickhaney916-lang/Closet-Current
+          test "$GITHUB_ACTOR_ID" = 340202496
+          test "$GITHUB_REF" = refs/heads/research/assignment47-camera-ci-review-HOLD
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REF_PROTECTED" = true
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(id -u)" -ne 0
+          test "$(uname -m)" = x86_64
+          grep -Fxq 'VERSION_ID="22.04"' /etc/os-release
+          test "$(node --version)" = v22.23.1
+          sha256sum -c --status <<'EXACT_CLOUD_FRESH_INPUTS'
+          c24748801d6cdc09e8a44346cb324e888eba01d195e5ab8399b19d539420d45a  cloud-fresh-review/test-a1813-cloud-fresh-320.review.mjs
+          97a677ff85e966b13aea233242571a34abdcb7862991f897f9f34de4a8c8b3ab  m181-review/m181-runner-preflight.mjs
+          e14cadf7a678e0174592796ddab93162969328d52da17ee13c6502854a35ce9e  fifth-browser-review/package.json
+          6339f0ffe745ceb3a19a569dda0ada2848a62cab67079d3283eeacda82a67a6a  fifth-browser-review/package-lock.json
+          EXACT_CLOUD_FRESH_INPUTS
+          adopted="$(realpath _adopted)"
+          test "$(git -C "$adopted" rev-parse HEAD)" = 4d6707271af689941169cb9baa9a6867eefdab5c
+          test "$(git -C "$adopted" rev-parse 'HEAD^{tree}')" = f8a78d0953e0f22aa7cb1f9ced79248c822c1b71
+          test -z "$(git -C "$adopted" status --porcelain --untracked-files=all)"
+          test ! -e "$adopted/dist"
+          test ! -e "$adopted/node_modules"
+          test ! -e "$adopted/scripts/test-a1813-cloud-fresh-320.review.mjs"
+          test "$(git hash-object "$adopted/benchmark/fixtures/commons-0003.jpg")" = 698b509619a98f570e3e3babc8267a074c59782d
+          test "$(git hash-object "$adopted/benchmark/fixtures/commons-0023.jpg")" = 7f83060c3df0ac2d24b564dca6304300f964631b
+          test "$(git hash-object "$adopted/benchmark/locked-photo-sources.json")" = 5af9b4412e861d6cb6c638e4a414aedcb813f16e
+          tmp="$(mktemp -d "${RUNNER_TEMP:?}/closet-cloud-fresh.XXXXXXXX")"
+          trap 'rm -rf -- "$tmp"; rm -f -- "$adopted/scripts/test-a1813-cloud-fresh-320.review.mjs" "$adopted/node_modules"; rm -rf -- "$adopted/dist"' EXIT
+          mkdir -p "$tmp/home" "$tmp/browsers" "$tmp/receipts"
+          phase=PINNED_CHROMIUM
+          cp fifth-browser-review/{package.json,package-lock.json} "$tmp/"
+          cp m181-review/m181-runner-preflight.mjs "$tmp/preflight.mjs"
+          node_bin="$(command -v node)"
+          (cd "$tmp" && env -i HOME="$tmp/home" PATH="$(dirname "$node_bin"):/usr/bin:/bin" npm ci --ignore-scripts --include=optional --no-audit --no-fund --registry=https://registry.npmjs.org/) >"$tmp/npm.log" 2>&1
+          pinned_browser() {
+            local rel="$1" expected="$2" dest="$3"
+            curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --max-redirs 4 --connect-timeout 10 --max-time 90 --max-filesize 250000000 -o "$tmp/browser.zip" "https://cdn.playwright.dev/dbazure/download/playwright/builds/$rel" >"$tmp/download.log" 2>&1
+            printf '%s  %s\n' "$expected" "$tmp/browser.zip" | sha256sum -c --status -
+            unzip -q "$tmp/browser.zip" -d "$tmp/browsers/$dest"
+            rm "$tmp/browser.zip"
+          }
+          pinned_browser chromium/1194/chromium-headless-shell-linux.zip d745c7210cc88b73c7991a22c9624819960d84bc3de77ac7336d2de841a8c91f chromium_headless_shell-1194
+          pinned_browser ffmpeg/1011/ffmpeg-linux.zip ebc74fc5b94830176a3c2914ae96bd8bc7f6a91f4f33890230f84a172ee61ccc ffmpeg-1011
+          ln -s -- "$tmp/node_modules" "$adopted/node_modules"
+          cp cloud-fresh-review/test-a1813-cloud-fresh-320.review.mjs "$adopted/scripts/"
+          phase=ISOLATED_BROWSER
+          host_ns="$(readlink /proc/self/ns/net)"
+          uid="$(id -u)"; gid="$(id -g)"
+          if ! sudo -n /usr/bin/unshare --net /bin/bash -ceu '
+            test "$(readlink /proc/self/ns/net)" != "$1"
+            /usr/sbin/ip link set lo up
+            cd "$6"
+            exec /usr/bin/setpriv --reuid="$2" --regid="$3" --clear-groups --no-new-privs /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C HOME="$4/home" PLAYWRIGHT_BROWSERS_PATH="$4/browsers" CC_1813_OUTPUT="$4/receipts" /usr/bin/timeout --kill-after=5s 240s /bin/bash -ceu "
+              set -o pipefail
+              \"\$1\" \"\$2/preflight.mjs\" --qualification-only
+              \"\$1\" scripts/build.mjs
+              (cd dist && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) >\"\$2/dist.sha256\"
+              test \"\$(wc -l <\"\$2/dist.sha256\")\" -eq 95
+              echo \"29c6589a9e97e1a017c8de9453ce03bec7042af1b392baa58614c89318709ccd  \$2/dist.sha256\" | sha256sum -c --status -
+              echo A1813_TEST_LAUNCHED
+              \"\$1\" scripts/test-a1813-cloud-fresh-320.review.mjs
+            " _ "$5" "$4"
+          ' _ "$host_ns" "$uid" "$gid" "$tmp" "$node_bin" "$adopted" >"$tmp/result" 2>"$tmp/error"; then
+            grep -E '^(QUALIFY_STAGE=|A1813_TEST_LAUNCHED|ORDINARY_BACKUP|home-add-gallery-|explicit-owner-review-)' "$tmp/result" "$tmp/error" || true
+            if grep -Fxq A1813_TEST_LAUNCHED "$tmp/result"; then
+              echo "NO PASS: test process launched; inspect setup or assertion phase."
+              exit 1
+            fi
+            echo "HOLD: runner or exact-build preconditions not met; app behavior NOT TESTED."
+            exit 78
+          fi
+          phase=EXACT_RECEIPT
+          test "$(grep -c '^A1813_FRESH_320_PASS ' "$tmp/result")" = 1
+          "$node_bin" --input-type=module - "$tmp/receipts/cloud-fresh-320.json" <<'CLOUD_FRESH_RECEIPT'
+          import assert from 'node:assert/strict';
+          import {readFile} from 'node:fs/promises';
+          import {createHash} from 'node:crypto';
+          const bytes=await readFile(process.argv[2]);assert(bytes.length>0&&bytes.length<10000);
+          const r=JSON.parse(bytes);
+          assert.equal(r.status,'PASS');
+          assert.equal(r.engine,'chromium');
+          assert.equal(r.width,320);
+          assert.equal(r.browser,'141.0.7390.37');
+          assert.equal(r.node,'v22.23.1');
+          assert.equal(r.savedOutfitCount,2);
+          assert.equal(new Set(r.originalHashes).size,2);
+          assert(r.originalHashes.every(x=>/^[a-f0-9]{64}$/.test(x)));
+          assert(Number.isSafeInteger(r.revision)&&r.revision>0);
+          console.log('A1813_RECEIPT_SHA256='+createHash('sha256').update(bytes).digest('hex'));
+          console.log(JSON.stringify(r));
+          CLOUD_FRESH_RECEIPT
