@@ -2,6 +2,7 @@
 import hashlib
 import http.client
 import json
+from itertools import combinations
 import os
 from pathlib import Path
 import re
@@ -27,6 +28,29 @@ CLIENT_KEY = "closet-qualification-client"
 PHOTO_SHA = "34795875f8c18fdc0540f115093f8a17d43eb40f91aeac5731fbd39f60882959"
 BLOCK = 32 * 1024 * 1024
 SAFE_ENV = {"PATH":"/usr/bin:/bin","LC_ALL":"C","PYTHONDONTWRITEBYTECODE":"1"}
+
+def jpeg_diagnostic_lines(stdout):
+    # Both process boundaries share the same finite vocabulary. No raw browser output.
+    allowed={b"SANDBOX_PREFLIGHT",b"SANDBOX_RECEIPT",b"INPUT",b"BROWSER_START",b"ALL_THREE_WIDTHS",b"BROWSER_RESULT"}
+    steps={b"PAGE_LOAD",b"SANDBOX",b"SIGNED_LOGIN",b"FRESH_OWNER",b"CONTROL_FIXTURE",b"BACKUP_CONTROLS",
+           b"CONTROL_SNAPSHOT",b"EXPORT_ORIGINAL_FIXTURE",b"EXPORT_INVOKE",b"EXPORT_REJECTION",
+           b"EXPORT_UNEXPECTED_DOWNLOAD",b"EXPORT_WRONG_HASH",b"EXPORT_WARDROBE_GUARD",b"EXPORT_OTHER",
+           b"EXPORT_UNCHANGED",b"FIXTURE_RESTORATION",b"TRANSPORT_RECEIPT"}
+    steps.update(label+b"_"+detail for label in (b"TRUNCATED",b"EARLY_END") for detail in (
+        b"SELECT",b"REJECTION",b"UNCHANGED",b"BAD_ENCODING",b"WRONG_HASH",b"BACKUP_SHAPE",
+        b"GARMENT_SHAPE",b"OWNER_REQUIRED",b"OTHER",b"UNEXPECTED_CONFIRM"))
+    flags=(b"STORE_LIST",b"ITEMS",b"STATE",b"OTHER_STORE",b"DIALOG",b"DOWNLOAD")
+    for check in (b"TRUNCATED",b"EARLY_END",b"EXPORT",b"RESTORED"):
+        steps.update(check+b"_"+phase for phase in (b"SNAPSHOT_READ",b"COMPARE"))
+        steps.update(check+b"_CHANGED_"+b"_".join(group)
+                     for count in range(1,len(flags)+1) for group in combinations(flags,count))
+    allowed.update(b"CHROMIUM_"+str(width).encode()+suffix for width in (320,390,430)
+                   for suffix in [b"",*(b"_"+step for step in steps)])
+    canonical={b"JPEG_CHROMIUM_HOLD "+label for label in allowed}
+    lines=stdout[:8192].split(b"\n")
+    if len(stdout)>8192:
+        lines.pop()  # Drop the possibly truncated final line.
+    return tuple(row.decode("ascii") for row in lines if row in canonical)
 
 def run(args, **kwargs):
     return subprocess.run(args, env=SAFE_ENV, capture_output=True, check=True, **kwargs).stdout
@@ -101,9 +125,8 @@ def child(directory, host_net, browser_root):
             result=invoke("runner.mjs",[str(w/"browser-roster.json"),str(browser_root/"app/dist"),
                                        str(w/"cert.pem"),str(server.server_port)],350)
             if result.returncode!=0 or len(result.stdout)>8192:
-                for line in result.stdout[:8192].splitlines():
-                    if re.fullmatch(rb"JPEG_CHROMIUM_HOLD [A-Z0-9_]{1,80}",line):
-                        print(line.decode("ascii"))
+                for line in jpeg_diagnostic_lines(result.stdout):
+                    print(line)
                 print("JPEG_CHROMIUM_HOLD BROWSER_RESULT")
                 return 78
             lines=result.stdout.splitlines()
@@ -249,19 +272,8 @@ def supervise(*, owner, body, anon, db_id, sql_directory, browser_root, roster):
                 timeout=525,env=SAFE_ENV,capture_output=True)
             expected=b"NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1\nJPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0"
             if proc.returncode!=0 or proc.stdout.strip()!=expected:
-                allowed={b"SANDBOX_PREFLIGHT",b"SANDBOX_RECEIPT",b"INPUT",b"BROWSER_START",b"ALL_THREE_WIDTHS",b"BROWSER_RESULT"}
-                steps={b"PAGE_LOAD",b"SANDBOX",b"SIGNED_LOGIN",b"FRESH_OWNER",b"CONTROL_FIXTURE",b"BACKUP_CONTROLS",
-                       b"CONTROL_SNAPSHOT",b"EXPORT_ORIGINAL_FIXTURE",b"EXPORT_INVOKE",b"EXPORT_REJECTION",
-                       b"EXPORT_UNEXPECTED_DOWNLOAD",b"EXPORT_WRONG_HASH",b"EXPORT_WARDROBE_GUARD",b"EXPORT_OTHER",
-                       b"EXPORT_UNCHANGED",b"FIXTURE_RESTORATION",b"TRANSPORT_RECEIPT"}
-                steps.update(label+b"_"+detail for label in (b"TRUNCATED",b"EARLY_END") for detail in (
-                    b"SELECT",b"REJECTION",b"UNCHANGED",b"BAD_ENCODING",b"WRONG_HASH",b"BACKUP_SHAPE",
-                    b"GARMENT_SHAPE",b"OWNER_REQUIRED",b"OTHER",b"UNEXPECTED_CONFIRM"))
-                allowed.update(b"CHROMIUM_"+str(width).encode()+suffix for width in (320,390,430)
-                               for suffix in [b"",*(b"_"+step for step in steps)])
-                for row in proc.stdout[:8192].splitlines():
-                    if row.startswith(b"JPEG_CHROMIUM_HOLD ") and row.split()[-1] in allowed:
-                        print(row.decode("ascii"))
+                for line in jpeg_diagnostic_lines(proc.stdout):
+                    print(line)
                 raise ValueError("namespace result incomplete")
         finally:
             if relay.poll() is None:
