@@ -23,6 +23,29 @@ node scripts/build.mjs
 (cd dist && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) > /tmp/m181-dist.sha
 [[ $(wc -l </tmp/m181-dist.sha) = 95 ]]
 printf '%s  %s\n' 29c6589a9e97e1a017c8de9453ce03bec7042af1b392baa58614c89318709ccd /tmp/m181-dist.sha | sha256sum -c --status
+if [[ ${JPEG_WEBKIT_320:-0} == 1 ]]; then
+  [[ $M181_WIDTH = 320 ]]
+  node jpeg-webkit-review/run.mjs
+  node --input-type=module <<'JPEG_RECEIPT'
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+const bytes=readFileSync('/tmp/jpeg-webkit-320-receipt.json');
+assert(bytes.length>0&&bytes.length<10000);
+const r=JSON.parse(bytes);
+assert.equal(r.stage,'PASS');assert.equal(r.engine,'webkit');assert.equal(r.width,320);
+assert.equal(r.node,'v22.23.1');assert.equal(typeof r.browser,'string');assert.ok(r.browser.length>0);
+assert.deepEqual(r.cases,{'truncated-entropy':true,'forged-eoi':true,'import-unchanged':true,'export-rejected':true});
+assert.equal(r.downloads,0);assert.equal(r.fixtureRestored,true);
+assert.equal(r.actualNormalAppDOMAndIDB,true);assert.equal(r.syntheticAuth,true);
+assert.equal(r.syntheticReadOnlyCloud,true);assert.equal(r.signedBackend,false);assert.equal(r.hostedRLS,false);
+assert.equal(r.login,1);assert.ok(Number.isSafeInteger(r.revision)&&r.revision>=1);
+assert.equal(r.unapprovedOutboundRequests,0);assert.equal(r.pageErrors,0);assert.equal(r.familyAlpha,'HOLD');
+console.log('JPEG_WEBKIT_LOCAL_320_RECEIPT_SHA256='+createHash('sha256').update(bytes).digest('hex'));
+JPEG_RECEIPT
+  exit 0
+fi
+[[ ${JPEG_WEBKIT_320:-0} == 0 ]]
 node scripts/test-main181-zero-proposal-native-browser.mjs
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';

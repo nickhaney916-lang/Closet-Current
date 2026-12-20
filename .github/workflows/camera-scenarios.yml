@@ -16,6 +16,7 @@ on:
           - m181-chromium-wide
           - m181-webkit-320
           - m181-webkit-wide
+          - jpeg-webkit-320
           - cloud-fresh-chromium-320
           - cloud-fresh-chromium-wide
           - ubuntu-inventory-preflight
@@ -1038,6 +1039,25 @@ jobs:
           persist-credentials: false
           path: _adopted
       - name: Isolated local synthetic M181 WebKit at 390 and 430 pixels only
+        env:
+          APPROVED_LANE: ${{ inputs.lane }}
+        run: bash ci-inputs/m181-webkit-review/run.sh
+  jpeg-webkit-320:
+    if: inputs.lane == 'jpeg-webkit-320' && github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref_protected
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: ci-inputs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 4d6707271af689941169cb9baa9a6867eefdab5c
+          persist-credentials: false
+          path: _adopted
+      - name: Isolated local synthetic WebKit damaged-JPEG checks at 320 pixels only
         env:
           APPROVED_LANE: ${{ inputs.lane }}
         run: bash ci-inputs/m181-webkit-review/run.sh

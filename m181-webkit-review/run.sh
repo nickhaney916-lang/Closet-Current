@@ -4,7 +4,7 @@ export LC_ALL=C
 adopted=4d6707271af689941169cb9baa9a6867eefdab5c
 tree=f8a78d0953e0f22aa7cb1f9ced79248c822c1b71
 base=docker.io/library/debian@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea
-[[ ${APPROVED_LANE:-} =~ ^m181-webkit-(320|wide)$ && ${GITHUB_EVENT_NAME:-} = workflow_dispatch ]]
+[[ ( ${APPROVED_LANE:-} =~ ^m181-webkit-(320|wide)$ || ${APPROVED_LANE:-} = jpeg-webkit-320 ) && ${GITHUB_EVENT_NAME:-} = workflow_dispatch ]]
 [[ ${GITHUB_REPOSITORY:-} = nickhaney916-lang/Closet-Current && ${GITHUB_ACTOR_ID:-} = 340202496 ]]
 [[ ${GITHUB_REF:-} = refs/heads/research/assignment47-camera-ci-review-HOLD && ${GITHUB_REF_PROTECTED:-} = true && ${GITHUB_RUN_ATTEMPT:-} = 1 ]]
 [[ ${GITHUB_SHA:-} =~ ^[a-f0-9]{40}$ && ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && $(uname -m) = x86_64 ]]
@@ -38,6 +38,22 @@ mkdir -p "$tmp/payload" "$tmp/debs" "$tmp/node" "$tmp/payload/node_modules/"{pla
 git -C "$src" archive HEAD -- public scripts/build.mjs scripts/test-main181-zero-proposal-native-browser.mjs benchmark/fixtures/commons-0003.jpg benchmark/locked-photo-sources.json |
   tar -x -C "$tmp/payload"
 printf '%s  %s\n' cb909d7ad9c3940bfa4db0cc50b2ea7025faebe3dcec8fe80067f900760bba64 "$tmp/payload/benchmark/fixtures/commons-0003.jpg" | sha256sum -c --status
+if [[ $APPROVED_LANE == jpeg-webkit-320 ]]; then
+  mkdir -p "$tmp/payload/jpeg-webkit-review"
+  (
+    cd "$GITHUB_WORKSPACE/ci-inputs"
+    sha256sum -c --status <<'JPEG_INPUTS'
+e64a7cd2eb9f37b9ebab8b401862978701fc7ea48dd189f1c78e1a8a09b24739  jpeg-browser-review/jpeg-caller.mjs
+d8cb5d73e633051c1b7f5b1a7fe268d7bd322ab85a483039443fdb7ea6dea9fc  jpeg-browser-review/baseline.jpg
+d7b9d56acf90586db46a489889d5db7f76e5b796865bf9a1b527242ad8a73844  jpeg-browser-review/truncated-entropy.jpg
+8414fe00adddafc9d02d39d801f96d150c1c7dde5ba1dfafa06b3db3a2066ff7  jpeg-browser-review/forged-eoi.jpg
+75fe9b3da8f347a6a4e6cb7eabb395fee8fe5c8c88345f4b5c5424e2b6061250  jpeg-webkit-review/policy.mjs
+80695a1266e7c1a65c8af285175124f432a814deba7b9d8e6c62d9a797c24c2d  jpeg-webkit-review/run.mjs
+JPEG_INPUTS
+    cp jpeg-browser-review/{jpeg-caller.mjs,baseline.jpg,truncated-entropy.jpg,forged-eoi.jpg} "$tmp/payload/jpeg-webkit-review/"
+    cp jpeg-webkit-review/{policy.mjs,run.mjs} "$tmp/payload/jpeg-webkit-review/"
+  )
+fi
 fetch() { curl --proto '=https' --proto-redir '=https' -fLsS --retry 1 --connect-timeout 12 --max-time 45 --max-filesize "$2" "$1" -o "$3"; }
 fetch https://nodejs.org/dist/v22.23.1/node-v22.23.1-linux-x64.tar.xz 45000000 "$tmp/node.tar.xz"
 printf '%s  %s\n' 9749e988f437343b7fa832c69ded82a312e41a03116d766797ac14f6f9eee578 "$tmp/node.tar.xz" | sha256sum -c --status
@@ -114,7 +130,24 @@ else
   printf 'M181_WEBKIT_%s_BUILD_SIGNATURE=%s\n' "${APPROVED_LANE#m181-webkit-}" "$reason"
   exit "$build_rc"
 fi
-if [[ $APPROVED_LANE == m181-webkit-320 ]]; then
+if [[ $APPROVED_LANE == jpeg-webkit-320 ]]; then
+  stage=JPEG_ISOLATED_WEBKIT_320
+  "${docker_local[@]}" run --rm --name "$ctr" --network none --read-only --user 1000:1000 \
+    --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --shm-size 256m \
+    --tmpfs /tmp:rw,nosuid,nodev,size=768m,mode=1777 \
+    -e HOME=/tmp -e M181_ENGINE=webkit -e M181_WIDTH=320 -e JPEG_WEBKIT_320=1 \
+    "$img" >"$tmp/runtime-jpeg.log" 2>&1 || {
+      # Fixed finite diagnostic: never print raw browser output, secrets, or fixture rows.
+      grep -E '^JPEG_WEBKIT_LOCAL_320_HOLD phase=WEBKIT_320_[A-Z_]+$' "$tmp/runtime-jpeg.log" | tail -n 1 || :
+      exit 1
+    }
+  stage=JPEG_RECEIPT
+  grep -qx 'M181_WEBKIT_LOOPBACK_OK' "$tmp/runtime-jpeg.log"
+  grep -qx 'JPEG_WEBKIT_LOCAL_320_BEHAVIOR_OK' "$tmp/runtime-jpeg.log"
+  receipt=$(sed -n 's/^JPEG_WEBKIT_LOCAL_320_RECEIPT_SHA256=\([a-f0-9]\{64\}\)$/\1/p' "$tmp/runtime-jpeg.log")
+  [[ $receipt =~ ^[a-f0-9]{64}$ ]]
+  printf 'JPEG_WEBKIT_LOCAL_320_OK adopted=%s ci=%s engine=webkit width=320 cases=4 downloads=0 receipt_sha256=%s synthetic_auth=true signed_backend=false\n' "$adopted" "$GITHUB_SHA" "$receipt"
+elif [[ $APPROVED_LANE == m181-webkit-320 ]]; then
 stage=ISOLATED_WEBKIT
 "${docker_local[@]}" run --rm --name "$ctr" --network none --read-only --user 1000:1000 \
   --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --shm-size 256m \
