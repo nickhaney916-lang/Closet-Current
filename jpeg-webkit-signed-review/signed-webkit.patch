@@ -1,168 +1,17 @@
---- a/signed-stack-review/qualify.py
-+++ b/signed-stack-review/qualify.py
-@@ -183,6 +183,7 @@
- def main():
-     require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted','DISPOSABLE_RUNNER_REQUIRED')
-     require(os.geteuid()!=0,'NONROOT_EXECUTOR_REQUIRED')
-+    require(os.environ.get('APPROVED_LANE')=='jpeg-webkit-signed-320' and len(sys.argv)==4,'WEBKIT_LANE')
-     cli=Path(sys.argv[1]).resolve()
-     require(hashlib.sha256(cli.read_bytes()).hexdigest()==LOCK['cli_binary_sha256'],'CLI_DIGEST')
-     require(set(IMAGES)==set(SUFFIX) and len(LOCK['image_candidate'])==6,'IMAGE_PLAN')
-@@ -297,7 +298,7 @@
-             stage='DISPOSABLE_SIGNED_STORAGE'
-             browser_root=Path(sys.argv[3]).resolve()
-             roster=[]
--            for width in (320,390,430):
-+            for width in (320,):
-                 b={'email':f'closet-{secrets.token_hex(12)}@example.test','password':secrets.token_urlsafe(36)}
-                 enrolled=auth_request(opener,'/signup',anon,b)
-                 identity=enrolled['user']['id']
-@@ -334,7 +335,7 @@
-             elif created and started: print('STACK_CLEANUP_VERIFIED containers=0 volumes=0 networks=0 scoped_rules=0')
-             if success and clean:
-                 print('DISPOSABLE_SIGN_IN_OK roles=6 ordered_migrations=2 loopback=true')
--                print('SCOPED_CLEANUP_OK CHROMIUM=THREE_WIDTHS JPEG_REJECTIONS=PASS FIFTH_ROLLBACK=NOT_RERUN')
-+                print('SCOPED_CLEANUP_OK WEBKIT=320 CHROMIUM=NOT_RUN')
-                 return 0
-     return 78
-
---- a/signed-storage-review/storage_lane.py
-+++ b/signed-storage-review/storage_lane.py
-@@ -2,7 +2,6 @@
- import hashlib
- import http.client
- import json
--from itertools import combinations
- import os
- from pathlib import Path
- import re
-@@ -20,6 +19,7 @@
- from catalog import compose
- from fixture_witness import verify
- from namespace_guard import require_isolated
-+from webkit_lane import serve, supervise_browser
-
- HERE = Path(__file__).resolve().parent
- HOST = "qualification.example.test"
-@@ -28,29 +28,6 @@
- PHOTO_SHA = "34795875f8c18fdc0540f115093f8a17d43eb40f91aeac5731fbd39f60882959"
- BLOCK = 32 * 1024 * 1024
- SAFE_ENV = {"PATH":"/usr/bin:/bin","LC_ALL":"C","PYTHONDONTWRITEBYTECODE":"1"}
--
--def jpeg_diagnostic_lines(stdout):
--    # Both process boundaries share the same finite vocabulary. No raw browser output.
--    allowed={b"SANDBOX_PREFLIGHT",b"SANDBOX_RECEIPT",b"INPUT",b"BROWSER_START",b"ALL_THREE_WIDTHS",b"BROWSER_RESULT"}
--    steps={b"PAGE_LOAD",b"SANDBOX",b"SIGNED_LOGIN",b"FRESH_OWNER",b"CONTROL_FIXTURE",b"BACKUP_CONTROLS",
--           b"CONTROL_SNAPSHOT",b"STARTUP_SETTLED",b"STARTUP_EMPTY",b"EXPORT_ORIGINAL_FIXTURE",b"EXPORT_INVOKE",b"EXPORT_REJECTION",
--           b"EXPORT_UNEXPECTED_DOWNLOAD",b"EXPORT_WRONG_HASH",b"EXPORT_WARDROBE_GUARD",b"EXPORT_OTHER",
--           b"EXPORT_UNCHANGED",b"FIXTURE_RESTORATION",b"TRANSPORT_RECEIPT"}
--    steps.update(label+b"_"+detail for label in (b"TRUNCATED",b"EARLY_END") for detail in (
--        b"SELECT",b"REJECTION",b"UNCHANGED",b"BAD_ENCODING",b"WRONG_HASH",b"BACKUP_SHAPE",
--        b"GARMENT_SHAPE",b"OWNER_REQUIRED",b"OTHER",b"UNEXPECTED_CONFIRM"))
--    flags=(b"STORE_LIST",b"ITEMS",b"STATE",b"OTHER_STORE",b"DIALOG",b"DOWNLOAD")
--    for check in (b"TRUNCATED",b"EARLY_END",b"EXPORT",b"RESTORED",b"CONTROL"):
--        steps.update(check+b"_"+phase for phase in (b"SNAPSHOT_READ",b"COMPARE"))
--        steps.update(check+b"_CHANGED_"+b"_".join(group)
--                     for count in range(1,len(flags)+1) for group in combinations(flags,count))
--    allowed.update(b"CHROMIUM_"+str(width).encode()+suffix for width in (320,390,430)
--                   for suffix in [b"",*(b"_"+step for step in steps)])
--    canonical={b"JPEG_CHROMIUM_HOLD "+label for label in allowed}
--    lines=stdout[:8192].split(b"\n")
--    if len(stdout)>8192:
--        lines.pop()  # Drop the possibly truncated final line.
--    return tuple(row.decode("ascii") for row in lines if row in canonical)
-
- def run(args, **kwargs):
-     return subprocess.run(args, env=SAFE_ENV, capture_output=True, check=True, **kwargs).stdout
-@@ -106,48 +83,14 @@
-             if verify(signed,work["owner"],fixture_photo) != {"signedIdentityMatches":True,"privateJPEGBytesMatch":True,"durableBackupRevision":1}:
-                 raise ValueError("fixture evidence incomplete")
-             require_isolated(host_net)
--            node=browser_root/"node"
--            process_env={**SAFE_ENV,"HOME":str(browser_root/"home"),
--                         "PLAYWRIGHT_BROWSERS_PATH":str(browser_root/"browsers")}
--            def invoke(path, args, seconds):
--                return subprocess.run([str(node),str(browser_root/path),*args],env=process_env,
--                                      cwd=browser_root,capture_output=True,check=False,timeout=seconds)
--            pre=invoke("runner-preflight.mjs",["--qualification-only"],90)
--            expected={'qualificationOnly':True,'appTestsRun':0,'chromium':'141.0.7390.37',
--                      'chromiumSandboxEvidence':True,'scope':'chromium-only','loopbackOnly':True}
--            if pre.returncode!=0 or not (0<len(pre.stdout)<4096):
--                print("JPEG_CHROMIUM_HOLD SANDBOX_PREFLIGHT")
--                return 78
--            got=json.loads(pre.stdout)
--            if got!=expected or any(type(got[k])!=type(v) for k,v in expected.items()):
--                print("JPEG_CHROMIUM_HOLD SANDBOX_RECEIPT")
--                return 78
--            result=invoke("runner.mjs",[str(w/"browser-roster.json"),str(browser_root/"app/dist"),
--                                       str(w/"cert.pem"),str(server.server_port)],350)
--            if result.returncode!=0 or len(result.stdout)>8192:
--                for line in jpeg_diagnostic_lines(result.stdout):
--                    print(line)
--                print("JPEG_CHROMIUM_HOLD BROWSER_RESULT")
--                return 78
--            lines=result.stdout.splitlines()
--            prefix=b"JPEG_CHROMIUM_WIDTH_OK "
--            if len(lines)!=3 or not all(line.startswith(prefix) for line in lines):
--                raise ValueError("browser receipt count")
--            for row,width in zip(lines,(320,390,430),strict=True):
--                expected={'width':width,'cases':{'truncated-entropy':True,'forged-eoi':True,'import-unchanged':True,'export-rejected':True},
--                          'downloads':0,'fixtureRestored':True}
--                got=json.loads(row[len(prefix):])
--                if (got!=expected or any(type(got[k])!=type(v) for k,v in expected.items())
--                    or any(type(v) is not bool for v in got['cases'].values())):
--                    raise ValueError("browser receipt mismatch")
-+            serve(w, adapter)
-             require_isolated(host_net)
-         finally:
-             server.shutdown()
-             thread.join(10)
-             if thread.is_alive():
-                 raise RuntimeError("fixture adapter cleanup incomplete")
--    print("NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1")
--    print("JPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0")
-+    print("WEBKIT_SIGNED_CHANNEL_CLOSED")
-     return 0
-
- def command_class(exc):
-@@ -263,18 +206,13 @@
-                 raise ValueError("private relay socket did not start")
-             uid,gid = str(os.getuid()),str(os.getgid())
-             print("STORAGE_STAGE ISOLATED_NAMESPACE_WITNESS")
--            proc = subprocess.run(["/usr/bin/sudo","-n","/usr/bin/unshare","--net","/bin/bash","-ec",'''
-+            argv = ["/usr/bin/sudo","-n","/usr/bin/unshare","--net","/bin/bash","-ec",'''
-                 /usr/sbin/ip link set lo up
-                 exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
-                      /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /usr/bin/timeout --kill-after=6s 510s \
-                      /usr/bin/python3 -B "$3" --child "$4" "$5" "$6"
--            ''',"_",uid,gid,str(Path(__file__).resolve()),tmp,host_net,str(browser_root)],
--                timeout=525,env=SAFE_ENV,capture_output=True)
--            expected=b"NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1\nJPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0"
--            if proc.returncode!=0 or proc.stdout.strip()!=expected:
--                for line in jpeg_diagnostic_lines(proc.stdout):
--                    print(line)
--                raise ValueError("namespace result incomplete")
-+            ''',"_",uid,gid,str(Path(__file__).resolve()),tmp,host_net,str(browser_root)]
-+            supervise_browser(argv,w,browser_root,roster,SAFE_ENV)
-         finally:
-             if relay.poll() is None:
-                 relay.send_signal(signal.SIGINT)
-@@ -287,7 +225,6 @@
-             if (w/"gateway.sock").exists():
-                 raise ValueError("private relay socket not removed")
-         print("NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1")
--        print("JPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0")
-         print("TRANSPORT_CLEANUP_OK")
-
- if __name__ == "__main__":
+diff --git a/m181-webkit-review/run.sh b/m181-webkit-review/run.sh
+index 459113c316388fce0cd301efef7601da5d35a65b..4fe264109bb5d9b209b398b08f6a10d71beb6253 100644
 --- a/m181-webkit-review/run.sh
 +++ b/m181-webkit-review/run.sh
-@@ -4,56 +4,47 @@
+@@ -4,56 +4,51 @@ export LC_ALL=C
  adopted=4d6707271af689941169cb9baa9a6867eefdab5c
  tree=f8a78d0953e0f22aa7cb1f9ced79248c822c1b71
  base=docker.io/library/debian@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea
 -[[ ( ${APPROVED_LANE:-} =~ ^m181-webkit-(320|wide)$ || ${APPROVED_LANE:-} = jpeg-webkit-320 ) && ${GITHUB_EVENT_NAME:-} = workflow_dispatch ]]
-+[[ ${APPROVED_LANE:-} = jpeg-webkit-signed-320 && ${GITHUB_EVENT_NAME:-} = workflow_dispatch ]]
++[[ ${GITHUB_EVENT_NAME:-} = workflow_dispatch ]]
++case "${APPROVED_LANE:-}:${JPEG_SIGNED_WIDTH:-}" in
++  jpeg-webkit-signed-320:320|jpeg-webkit-signed-wide:390|jpeg-webkit-signed-wide:430) ;;
++  *) exit 78 ;;
++esac
  [[ ${GITHUB_REPOSITORY:-} = nickhaney916-lang/Closet-Current && ${GITHUB_ACTOR_ID:-} = 340202496 ]]
  [[ ${GITHUB_REF:-} = refs/heads/research/assignment47-camera-ci-review-HOLD && ${GITHUB_REF_PROTECTED:-} = true && ${GITHUB_RUN_ATTEMPT:-} = 1 ]]
  [[ ${GITHUB_SHA:-} =~ ^[a-f0-9]{40}$ && ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && $(uname -m) = x86_64 ]]
@@ -234,7 +83,7 @@
  fetch() { curl --proto '=https' --proto-redir '=https' -fLsS --retry 1 --connect-timeout 12 --max-time 45 --max-filesize "$2" "$1" -o "$3"; }
  fetch https://nodejs.org/dist/v22.23.1/node-v22.23.1-linux-x64.tar.xz 45000000 "$tmp/node.tar.xz"
  printf '%s  %s\n' 9749e988f437343b7fa832c69ded82a312e41a03116d766797ac14f6f9eee578 "$tmp/node.tar.xz" | sha256sum -c --status
-@@ -97,7 +88,7 @@
+@@ -97,7 +92,7 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
      list(pool.map(fetch,rows))
  PY
  cp "$inputs/Dockerfile" "$tmp/Dockerfile"
@@ -243,7 +92,7 @@
  # Keep compressed archive duplicates and logs out of the build context.
  printf '%s\n' '*' '!Dockerfile' '!entrypoint.sh' '!debs/' '!debs/*.deb' '!node/' '!node/node' '!payload/' '!payload/**' '!browsers/' '!browsers/**' > "$tmp/.dockerignore"
  stage=PINNED_IMAGE
-@@ -127,64 +118,14 @@
+@@ -127,64 +122,14 @@ else
    else
      reason=UNCLASSIFIED
    fi
@@ -313,7 +162,172 @@
 +"${docker_local[@]}" image inspect --format '{{.Id}}' "$img" > "$w/browser/image.id"
 +grep -Eq '^sha256:[a-f0-9]{64}$' "$w/browser/image.id"
 +umask 077
-+stage=SIGNED_JPEG_320
++stage="SIGNED_JPEG_$JPEG_SIGNED_WIDTH"
 +python3 -B "$w/signed-stack-review/qualify.py" "$w/supabase" "$src" "$w/browser"
 +[[ -s $w/browser/result ]]
 +stage=IMAGE_CLEANUP
+diff --git a/signed-stack-review/qualify.py b/signed-stack-review/qualify.py
+index 1cd9599569d09edee5b2ab6a0ccea8212bcc49b4..7eb8b98b4655d3efec62cc28b2d435bc14950d3e 100644
+--- a/signed-stack-review/qualify.py
++++ b/signed-stack-review/qualify.py
+@@ -183,6 +183,11 @@ def jwt(secret, role):
+ def main():
+     require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted','DISPOSABLE_RUNNER_REQUIRED')
+     require(os.geteuid()!=0,'NONROOT_EXECUTOR_REQUIRED')
++    lane=os.environ.get('APPROVED_LANE')
++    selected_width=os.environ.get('JPEG_SIGNED_WIDTH')
++    require((lane,selected_width) in {('jpeg-webkit-signed-320','320'),('jpeg-webkit-signed-wide','390'),
++            ('jpeg-webkit-signed-wide','430')} and len(sys.argv)==4,'WEBKIT_LANE')
++    jpeg_width=int(selected_width)
+     cli=Path(sys.argv[1]).resolve()
+     require(hashlib.sha256(cli.read_bytes()).hexdigest()==LOCK['cli_binary_sha256'],'CLI_DIGEST')
+     require(set(IMAGES)==set(SUFFIX) and len(LOCK['image_candidate'])==6,'IMAGE_PLAN')
+@@ -297,7 +302,7 @@ enabled = false
+             stage='DISPOSABLE_SIGNED_STORAGE'
+             browser_root=Path(sys.argv[3]).resolve()
+             roster=[]
+-            for width in (320,390,430):
++            for width in (jpeg_width,):
+                 b={'email':f'closet-{secrets.token_hex(12)}@example.test','password':secrets.token_urlsafe(36)}
+                 enrolled=auth_request(opener,'/signup',anon,b)
+                 identity=enrolled['user']['id']
+@@ -334,7 +339,7 @@ enabled = false
+             elif created and started: print('STACK_CLEANUP_VERIFIED containers=0 volumes=0 networks=0 scoped_rules=0')
+             if success and clean:
+                 print('DISPOSABLE_SIGN_IN_OK roles=6 ordered_migrations=2 loopback=true')
+-                print('SCOPED_CLEANUP_OK CHROMIUM=THREE_WIDTHS JPEG_REJECTIONS=PASS FIFTH_ROLLBACK=NOT_RERUN')
++                print(f'SCOPED_CLEANUP_OK WEBKIT={jpeg_width} CHROMIUM=NOT_RUN')
+                 return 0
+     return 78
+
+diff --git a/signed-storage-review/storage_lane.py b/signed-storage-review/storage_lane.py
+index d5b3a4c85cdbe8eccdf0c9aeb943559615fb3ac6..486e1d0e35ae02c64a69d93064a9b2248d1b55f5 100644
+--- a/signed-storage-review/storage_lane.py
++++ b/signed-storage-review/storage_lane.py
+@@ -2,7 +2,6 @@
+ import hashlib
+ import http.client
+ import json
+-from itertools import combinations
+ import os
+ from pathlib import Path
+ import re
+@@ -20,6 +19,7 @@ from adapter import UnixHTTP, handler, tls_server
+ from catalog import compose
+ from fixture_witness import verify
+ from namespace_guard import require_isolated
++from webkit_lane import serve, supervise_browser
+
+ HERE = Path(__file__).resolve().parent
+ HOST = "qualification.example.test"
+@@ -29,29 +29,6 @@ PHOTO_SHA = "34795875f8c18fdc0540f115093f8a17d43eb40f91aeac5731fbd39f60882959"
+ BLOCK = 32 * 1024 * 1024
+ SAFE_ENV = {"PATH":"/usr/bin:/bin","LC_ALL":"C","PYTHONDONTWRITEBYTECODE":"1"}
+
+-def jpeg_diagnostic_lines(stdout):
+-    # Both process boundaries share the same finite vocabulary. No raw browser output.
+-    allowed={b"SANDBOX_PREFLIGHT",b"SANDBOX_RECEIPT",b"INPUT",b"BROWSER_START",b"ALL_THREE_WIDTHS",b"BROWSER_RESULT"}
+-    steps={b"PAGE_LOAD",b"SANDBOX",b"SIGNED_LOGIN",b"FRESH_OWNER",b"CONTROL_FIXTURE",b"BACKUP_CONTROLS",
+-           b"CONTROL_SNAPSHOT",b"STARTUP_SETTLED",b"STARTUP_EMPTY",b"EXPORT_ORIGINAL_FIXTURE",b"EXPORT_INVOKE",b"EXPORT_REJECTION",
+-           b"EXPORT_UNEXPECTED_DOWNLOAD",b"EXPORT_WRONG_HASH",b"EXPORT_WARDROBE_GUARD",b"EXPORT_OTHER",
+-           b"EXPORT_UNCHANGED",b"FIXTURE_RESTORATION",b"TRANSPORT_RECEIPT"}
+-    steps.update(label+b"_"+detail for label in (b"TRUNCATED",b"EARLY_END") for detail in (
+-        b"SELECT",b"REJECTION",b"UNCHANGED",b"BAD_ENCODING",b"WRONG_HASH",b"BACKUP_SHAPE",
+-        b"GARMENT_SHAPE",b"OWNER_REQUIRED",b"OTHER",b"UNEXPECTED_CONFIRM"))
+-    flags=(b"STORE_LIST",b"ITEMS",b"STATE",b"OTHER_STORE",b"DIALOG",b"DOWNLOAD")
+-    for check in (b"TRUNCATED",b"EARLY_END",b"EXPORT",b"RESTORED",b"CONTROL"):
+-        steps.update(check+b"_"+phase for phase in (b"SNAPSHOT_READ",b"COMPARE"))
+-        steps.update(check+b"_CHANGED_"+b"_".join(group)
+-                     for count in range(1,len(flags)+1) for group in combinations(flags,count))
+-    allowed.update(b"CHROMIUM_"+str(width).encode()+suffix for width in (320,390,430)
+-                   for suffix in [b"",*(b"_"+step for step in steps)])
+-    canonical={b"JPEG_CHROMIUM_HOLD "+label for label in allowed}
+-    lines=stdout[:8192].split(b"\n")
+-    if len(stdout)>8192:
+-        lines.pop()  # Drop the possibly truncated final line.
+-    return tuple(row.decode("ascii") for row in lines if row in canonical)
+-
+ def run(args, **kwargs):
+     return subprocess.run(args, env=SAFE_ENV, capture_output=True, check=True, **kwargs).stdout
+
+@@ -106,48 +83,14 @@ def child(directory, host_net, browser_root):
+             if verify(signed,work["owner"],fixture_photo) != {"signedIdentityMatches":True,"privateJPEGBytesMatch":True,"durableBackupRevision":1}:
+                 raise ValueError("fixture evidence incomplete")
+             require_isolated(host_net)
+-            node=browser_root/"node"
+-            process_env={**SAFE_ENV,"HOME":str(browser_root/"home"),
+-                         "PLAYWRIGHT_BROWSERS_PATH":str(browser_root/"browsers")}
+-            def invoke(path, args, seconds):
+-                return subprocess.run([str(node),str(browser_root/path),*args],env=process_env,
+-                                      cwd=browser_root,capture_output=True,check=False,timeout=seconds)
+-            pre=invoke("runner-preflight.mjs",["--qualification-only"],90)
+-            expected={'qualificationOnly':True,'appTestsRun':0,'chromium':'141.0.7390.37',
+-                      'chromiumSandboxEvidence':True,'scope':'chromium-only','loopbackOnly':True}
+-            if pre.returncode!=0 or not (0<len(pre.stdout)<4096):
+-                print("JPEG_CHROMIUM_HOLD SANDBOX_PREFLIGHT")
+-                return 78
+-            got=json.loads(pre.stdout)
+-            if got!=expected or any(type(got[k])!=type(v) for k,v in expected.items()):
+-                print("JPEG_CHROMIUM_HOLD SANDBOX_RECEIPT")
+-                return 78
+-            result=invoke("runner.mjs",[str(w/"browser-roster.json"),str(browser_root/"app/dist"),
+-                                       str(w/"cert.pem"),str(server.server_port)],350)
+-            if result.returncode!=0 or len(result.stdout)>8192:
+-                for line in jpeg_diagnostic_lines(result.stdout):
+-                    print(line)
+-                print("JPEG_CHROMIUM_HOLD BROWSER_RESULT")
+-                return 78
+-            lines=result.stdout.splitlines()
+-            prefix=b"JPEG_CHROMIUM_WIDTH_OK "
+-            if len(lines)!=3 or not all(line.startswith(prefix) for line in lines):
+-                raise ValueError("browser receipt count")
+-            for row,width in zip(lines,(320,390,430),strict=True):
+-                expected={'width':width,'cases':{'truncated-entropy':True,'forged-eoi':True,'import-unchanged':True,'export-rejected':True},
+-                          'downloads':0,'fixtureRestored':True}
+-                got=json.loads(row[len(prefix):])
+-                if (got!=expected or any(type(got[k])!=type(v) for k,v in expected.items())
+-                    or any(type(v) is not bool for v in got['cases'].values())):
+-                    raise ValueError("browser receipt mismatch")
++            serve(w, adapter)
+             require_isolated(host_net)
+         finally:
+             server.shutdown()
+             thread.join(10)
+             if thread.is_alive():
+                 raise RuntimeError("fixture adapter cleanup incomplete")
+-    print("NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1")
+-    print("JPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0")
++    print("WEBKIT_SIGNED_CHANNEL_CLOSED")
+     return 0
+
+ def command_class(exc):
+@@ -263,18 +206,13 @@ def supervise(*, owner, body, anon, db_id, sql_directory, browser_root, roster):
+                 raise ValueError("private relay socket did not start")
+             uid,gid = str(os.getuid()),str(os.getgid())
+             print("STORAGE_STAGE ISOLATED_NAMESPACE_WITNESS")
+-            proc = subprocess.run(["/usr/bin/sudo","-n","/usr/bin/unshare","--net","/bin/bash","-ec",'''
++            argv = ["/usr/bin/sudo","-n","/usr/bin/unshare","--net","/bin/bash","-ec",'''
+                 /usr/sbin/ip link set lo up
+                 exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
+                      /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /usr/bin/timeout --kill-after=6s 510s \
+                      /usr/bin/python3 -B "$3" --child "$4" "$5" "$6"
+-            ''',"_",uid,gid,str(Path(__file__).resolve()),tmp,host_net,str(browser_root)],
+-                timeout=525,env=SAFE_ENV,capture_output=True)
+-            expected=b"NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1\nJPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0"
+-            if proc.returncode!=0 or proc.stdout.strip()!=expected:
+-                for line in jpeg_diagnostic_lines(proc.stdout):
+-                    print(line)
+-                raise ValueError("namespace result incomplete")
++            ''',"_",uid,gid,str(Path(__file__).resolve()),tmp,host_net,str(browser_root)]
++            supervise_browser(argv,w,browser_root,roster,SAFE_ENV)
+         finally:
+             if relay.poll() is None:
+                 relay.send_signal(signal.SIGINT)
+@@ -287,7 +225,6 @@ def supervise(*, owner, body, anon, db_id, sql_directory, browser_root, roster):
+             if (w/"gateway.sock").exists():
+                 raise ValueError("private relay socket not removed")
+         print("NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1")
+-        print("JPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0")
+         print("TRANSPORT_CLEANUP_OK")
+
+ if __name__ == "__main__":

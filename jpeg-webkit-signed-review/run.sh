@@ -7,7 +7,12 @@ test "$GITHUB_REF" = refs/heads/research/assignment47-camera-ci-review-HOLD
 test "$GITHUB_EVENT_NAME" = workflow_dispatch
 test "$GITHUB_RUN_ATTEMPT" = 1
 [[ $GITHUB_SHA =~ ^[a-f0-9]{40}$ && $GITHUB_RUN_ID =~ ^[0-9]+$ ]]
-[[ $APPROVED_LANE = jpeg-webkit-signed-320 && $GITHUB_REF_PROTECTED = true && $RUNNER_ENVIRONMENT = github-hosted ]]
+[[ $GITHUB_REF_PROTECTED = true && $RUNNER_ENVIRONMENT = github-hosted ]]
+case "$APPROVED_LANE:${JPEG_SIGNED_WIDTH:-}" in
+  jpeg-webkit-signed-320:) export JPEG_SIGNED_WIDTH=320 ;;
+  jpeg-webkit-signed-wide:390|jpeg-webkit-signed-wide:430) export JPEG_SIGNED_WIDTH ;;
+  *) exit 78 ;;
+esac
 [[ $GITHUB_WORKSPACE = "$PWD" && $(git -C ci-inputs rev-parse HEAD) = "$GITHUB_SHA" ]]
 [[ -z $(git -C ci-inputs status --porcelain) && $(git -C _adopted rev-parse HEAD) = 4d6707271af689941169cb9baa9a6867eefdab5c ]]
 [[ -z $(git -C _adopted status --porcelain) ]]
@@ -67,10 +72,10 @@ a09c558b9dfded921b1c544969a1592b5105d2f9a6b6d4ebfee7cebb0890e637  signed-storage
 1c0729d1b96e614e544cacbc3b2412a52115ff3dece6a4ec2d214d0df57a39dc  jpeg-webkit-signed-review/live_fixture_smoke.py
 b0ab8fa874591283e072130309cdfe4f2b20cddebaa5bc4c74797ff5d3adc3e5  jpeg-webkit-signed-review/fixed-backend.mjs
 2139d530a22950dd7640c94714b917dbeb06c7057227450d1ad499f3019b2784  jpeg-webkit-signed-review/jpeg-route-policy.mjs
-c3a6349afe76c5c3be25d017e0af2a6453ad030ad4fa169fd6175ea905d56da6  jpeg-webkit-signed-review/signed-webkit.patch
-2ff5954e6652c6b78619f14c1e4dfb977448509b648b3feb43839e7e0ebf80fc  jpeg-webkit-signed-review/runner.mjs
+d180a5a759bce97ef078a210f0b9c77d4fd0fde9acccf35d8d5004213669ab26  jpeg-webkit-signed-review/signed-webkit.patch
+0e0078b439ca69cc68d459bebf8b2a1a8fbd2a80b56b5a7a35e88500c2fd8608  jpeg-webkit-signed-review/runner.mjs
 ea2a1d94f77aa355b717738131db2ec3cccaf84f69b3b811573dfa041398bbac  jpeg-webkit-signed-review/entrypoint.sh
-a53ee5764f63480fc1808e2c9c49f1ea5140569dec07e080878c2c808c168152  jpeg-webkit-signed-review/webkit_lane.py
+875a64bfa2841a3a1e7ba30b3f7670a86354f28840f810716daf1eb72ddc9ce7  jpeg-webkit-signed-review/webkit_lane.py
 PINNED_INPUTS
 mkdir -p "$w"/{m181-webkit-review,signed-stack-review,signed-storage-review}
 cp m181-webkit-review/run.sh "$w/m181-webkit-review/"
@@ -82,8 +87,8 @@ cd "$w"
 git apply --check --whitespace=error "$patch"
 git apply --whitespace=error "$patch"
 sha256sum -c --status <<'STAGED_INPUTS'
-643d464606e56eb6adff45fd679de2a6414794b2800fb3ac73258fbb613bb7f7  m181-webkit-review/run.sh
-06dbab8fcc38e05b20b6e587bd753c3332a08bdb8014ac02aed1e7ce77128476  signed-stack-review/qualify.py
+e3e1f90d3bc968a4d9519030f3c81517d4167ff9541cf0dc426faa5e45a80699  m181-webkit-review/run.sh
+ad5adbfa5b0ec41e9c35e673730cf19124d75a7de5c0c67af79c56b02b1171ca  signed-stack-review/qualify.py
 989adec73f99ccb7c61bb7033a9461601feb5bbcb59efe67f43e0f5a14a849a9  signed-storage-review/storage_lane.py
 STAGED_INPUTS
 cd "$original"
@@ -93,7 +98,7 @@ phase=LISTENER_PREFLIGHT
 mkdir "$w/smoke"
 cp ci-inputs/jpeg-webkit-signed-review/{unix_fixture_listener.py,live_fixture_smoke.py} "$w/smoke/"
 env -i HOME="$w/home" PATH=/usr/bin:/bin LC_ALL=C /usr/bin/timeout 30s /usr/bin/python3 -B "$w/smoke/live_fixture_smoke.py"
-phase=SIGNED_WEBKIT_320
+phase="SIGNED_WEBKIT_$JPEG_SIGNED_WIDTH"
 bash "$w/m181-webkit-review/run.sh" "$w"
 phase=FINAL_CLEANUP
 receipt=$(cat "$w/browser/result")
@@ -101,4 +106,4 @@ rm -rf -- "$w"
 [[ ! -e $w ]]
 trap - EXIT
 printf '%s\n' "$receipt"
-printf 'JPEG_WEBKIT_320_OK adopted=%s ci=%s cases=4 downloads=0 fixture_restored=true cleanup=verified\n' "$(git -C _adopted rev-parse HEAD)" "$GITHUB_SHA"
+printf 'JPEG_WEBKIT_%s_OK adopted=%s ci=%s cases=4 downloads=0 fixture_restored=true cleanup=verified\n' "$JPEG_SIGNED_WIDTH" "$(git -C _adopted rev-parse HEAD)" "$GITHUB_SHA"

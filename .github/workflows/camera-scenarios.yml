@@ -18,6 +18,7 @@ on:
           - m181-webkit-wide
           - jpeg-webkit-320
           - jpeg-webkit-signed-320
+          - jpeg-webkit-signed-wide
           - cloud-fresh-chromium-320
           - cloud-fresh-chromium-wide
           - ubuntu-inventory-preflight
@@ -1082,5 +1083,32 @@ jobs:
           APPROVED_LANE: ${{ inputs.lane }}
         shell: bash
         run: |
-          printf '%s  %s\n' d7ad033bf302c7eaff3d9284af6235d36ec8dda4c4edce6a4b3b7799b3f1ab3c ci-inputs/jpeg-webkit-signed-review/run.sh | sha256sum -c --status
+          printf '%s  %s\n' add8d70faa95db8814698395a10a99430cb12cb7c4ae6bcae21001911ca62b76 ci-inputs/jpeg-webkit-signed-review/run.sh | sha256sum -c --status
+          bash ci-inputs/jpeg-webkit-signed-review/run.sh
+  jpeg-webkit-signed-wide:
+    if: inputs.lane == 'jpeg-webkit-signed-wide' && github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref_protected
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [390, 430]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: ci-inputs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 4d6707271af689941169cb9baa9a6867eefdab5c
+          persist-credentials: false
+          path: _adopted
+      - name: Signed disposable WebKit damaged JPEG checks at the selected wide viewport
+        env:
+          APPROVED_LANE: ${{ inputs.lane }}
+          JPEG_SIGNED_WIDTH: ${{ matrix.width }}
+        shell: bash
+        run: |
+          printf '%s  %s\n' add8d70faa95db8814698395a10a99430cb12cb7c4ae6bcae21001911ca62b76 ci-inputs/jpeg-webkit-signed-review/run.sh | sha256sum -c --status
           bash ci-inputs/jpeg-webkit-signed-review/run.sh

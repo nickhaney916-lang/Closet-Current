@@ -25,7 +25,7 @@ def require(ok):
 def account(roster):
     require(type(roster) is list and len(roster) == 1)
     row = roster[0]
-    require(set(row) == {"owner", "width", "credentials"} and type(row["width"]) is int and row["width"] == 320)
+    require(set(row) == {"owner", "width", "credentials"} and type(row["width"]) is int and row["width"] in (320,390,430))
     require(re.fullmatch(UUID, row["owner"]))
     c = row["credentials"]
     require(set(c) == {"email", "password"} and re.fullmatch(r"closet-[a-f0-9]{24}@example\.test", c["email"])
@@ -93,11 +93,12 @@ def serve(w, base):
     require(not os.path.lexists(path))
     export.rmdir()
 
-def validate_output(stdout):
+def validate_output(stdout, width):
+    require(width in (320,390,430))
     # Byte-exact JSON, including key order and types. Never print untrusted output.
     expected = dict(app=APP, engine="webkit", version="26.0", build=2215,
                     signedDisposable=True, otherPathDenied=True, emptyRevisionRead=True,
-                    unexpected=0, dialogs=0, width=320,
+                    unexpected=0, dialogs=0, width=width,
                     cases={"truncated-entropy":True, "forged-eoi":True, "import-unchanged":True, "export-rejected":True},
                     downloads=0, fixtureRestored=True)
     body = json.dumps(expected, separators=(",", ":")).encode("ascii")
@@ -116,7 +117,9 @@ def browser(w, root, roster):
     require(uid > 0 and gid > 0)
     image = (root/"image.id").read_text().strip()
     require(re.fullmatch(r"sha256:[a-f0-9]{64}", image))
-    packet = json.dumps(dict(account=account(roster),ca=(w/"cert.pem").read_text())).encode()
+    selected = account(roster)
+    width = selected["width"]
+    packet = json.dumps(dict(account=selected,ca=(w/"cert.pem").read_text())).encode()
     require(len(packet) < 16384)
     name = "cc-jpeg-wk-" + secrets.token_hex(12)
     user = str(uid)+":"+str(gid)
@@ -124,7 +127,7 @@ def browser(w, root, roster):
                  "--network","none","--read-only","--cap-drop","ALL","--security-opt","no-new-privileges",
                  "--pids-limit","128","--shm-size","256m","--tmpfs","/tmp:rw,nosuid,nodev,size=768m,mode=1777",
                  "--mount","type=bind,src="+str(export)+",dst=/run/closet-backend,readonly",
-                 "-e","HOME=/tmp","-e","M181_ENGINE=webkit","-e","M181_WIDTH=320",image).decode("ascii").strip()
+                 "-e","HOME=/tmp","-e","M181_ENGINE=webkit","-e",f"M181_WIDTH={width}",image).decode("ascii").strip()
     require(re.fullmatch(r"[0-9a-f]{64}",cid))
     try:
         spec, = json.loads(docker("inspect",cid))
@@ -153,7 +156,7 @@ def browser(w, root, roster):
             raise
         require(docker("inspect","--format","{{.State.Status}} {{.State.ExitCode}}",cid).strip() == b"exited 0")
         require(identity == verified_socket(export))
-        return validate_output(result)
+        return validate_output(result, width)
     finally:
         docker("rm","-f",cid)
         require(not docker("ps","-aq","--no-trunc","--filter","id="+cid).strip())

@@ -24,7 +24,7 @@ async function inputs(){
  for await(const piece of process.stdin){body+=piece;assert(body.length<16384);}
  const {account,ca}=JSON.parse(body);
  assert.deepEqual(Object.keys(account).sort(),['credentials','owner','width']);
- assert.equal(account.width,320);
+ assert([320,390,430].includes(account.width));
  assert.match(account.owner,/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
  assert.deepEqual(Object.keys(account.credentials).sort(),['email','password']);
  assert.match(account.credentials.email,/^closet-[a-f0-9]{24}@example\.test$/);
@@ -46,7 +46,7 @@ async function main(){
  const sock=await lstat(socketPath);
  assert(sock.isSocket()&&sock.uid===process.getuid()&&(sock.mode&0o777)===0o600);
  const {width,owner,credentials,ca}=await inputs();
- assert.equal(process.env.M181_ENGINE,'webkit');assert.equal(process.env.M181_WIDTH,'320');
+ assert.equal(process.env.M181_ENGINE,'webkit');assert.equal(process.env.M181_WIDTH,String(width));
  const revisionPath='/rest/v1/closet_backups?select=revision&owner_id=eq.'+owner;
  const transfer=createDisposableTransport({socketPath,ca:Buffer.from(ca),origin});
  mark('TLS_PREFLIGHT');
@@ -129,7 +129,7 @@ async function main(){
    page.on('pageerror',()=>faults++);page.on('crash',()=>faults++);page.on('popup',()=>faults++);
    page.on('download',()=>downloads++);page.on('dialog',()=>dialogs++);
    const assertActualRenderer=async()=>{
-    assert(browser.isConnected());assert.equal(page.url(),origin+'/index.html');assert.equal(page.viewportSize().width,320);
+    assert(browser.isConnected());assert.equal(page.url(),origin+'/index.html');assert.equal(page.viewportSize().width,width);
     assert.equal(await page.evaluate(()=>isSecureContext&&!!crypto.subtle&&!!window.indexedDB&&
      /AppleWebKit/.test(navigator.userAgent)&&!/Chrom(e|ium)/.test(navigator.userAgent)),true);
     rendered=true;
@@ -143,7 +143,7 @@ async function main(){
  }
  mark('RECEIPT');
  assert(rendered&&signIns===1&&revisions>=1&&faults===0&&dialogs===0&&downloads===0);
- assert.deepEqual(result,{width:320,cases:{'truncated-entropy':true,'forged-eoi':true,'import-unchanged':true,
+ assert.deepEqual(result,{width,cases:{'truncated-entropy':true,'forged-eoi':true,'import-unchanged':true,
    'export-rejected':true},downloads:0,fixtureRestored:true});
  const receipt=JSON.stringify({app:'4d6707271af689941169cb9baa9a6867eefdab5c',engine:'webkit',version:'26.0',
    build:2215,signedDisposable:true,otherPathDenied:true,emptyRevisionRead:true,
