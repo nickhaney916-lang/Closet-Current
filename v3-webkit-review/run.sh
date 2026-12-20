@@ -30,7 +30,7 @@ check_tree "$old" "$older" d8879b394118cff8a02e7d63c7298fedf61b1f8e
 sha256sum -c --status <<PINNED_INPUTS
 2b86c6cf687f4f97fdeaf8d988aef4336056a6eba95824a04d76fe60c91b7d6a  $inputs/Dockerfile
 0773488209a481b1d51db97504581a4fd129598d5da7d6cc30357f8ff1d802e1  $inputs/packages.tsv
-779204529e977c9a634de3408dbb57337da7a9d9ff19a40bca09e40edf34ecc4  $review/runner.mjs
+f34272f9cd1d2c1c8e5f367dc626bb89ffd867e744f3b97d8a594c716b817f43  $review/runner.mjs
 6f82d4ccbcaf316bcb15f069df3509bcf89c5403988569ab0fa0c9945e9727c9  $review/entrypoint.sh
 24e989bc6ec4be9990518521903ddeaff431d61b7ace60db38505c6059da3c1f  $review/verify.mjs
 PINNED_INPUTS

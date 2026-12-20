@@ -251,6 +251,7 @@ try{
  assert.equal(oldBackup.items.length,2);assert(Array.isArray(oldBackup.looks));
  const oldOutfits=oldBackup.outfitBoard.saved.filter(x=>x.name===outfitName);
  assert.equal(oldOutfits.length,1);
+ assert.equal(Object.hasOwn(oldOutfits[0],'savedOutfitId'),false,'the predecessor v3 export must remain unorganized');
  for(const [i,name] of [shirtName,jeansName].entries()){
   const row=oldBackup.items.find(x=>x.name===name);
   assert(row);assert.equal(row.originalPhoto.image,originals[i].url);
@@ -294,7 +295,8 @@ try{
  assert.equal(result.outfits.length,1);
  assert.equal(result.outfits[0].name,outfitName);
  assert.deepEqual(result.outfits[0].slots,oldOutfits[0].slots);
- assert.equal(typeof result.outfits[0].id,'string');assert(result.outfits[0].id.length>0);
+ // A normal legacy v3 restore retains the name and garment slots, not a v5 organization ID.
+ assert.equal(result.outfits[0].id,null,'ordinary v3 restore must not initialize v5 outfit organization');
  advance('adopted-reopen');
  await open(newer,true);
  await page.waitForFunction(()=>window.closetAuth?.user?.id==='p99-A'&&savedOutfitBoards.length===1&&document.querySelector('#closetCount')?.textContent==='2',null,{timeout:30000});
