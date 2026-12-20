@@ -12,6 +12,7 @@ on:
           - jpeg-rejection
           - historical-import-320
           - historical-second-import-320
+          - historical-v3-webkit-320
           - m181-chromium-320
           - m181-chromium-wide
           - m181-webkit-320
@@ -1112,3 +1113,30 @@ jobs:
         run: |
           printf '%s  %s\n' add8d70faa95db8814698395a10a99430cb12cb7c4ae6bcae21001911ca62b76 ci-inputs/jpeg-webkit-signed-review/run.sh | sha256sum -c --status
           bash ci-inputs/jpeg-webkit-signed-review/run.sh
+  historical-v3-webkit-320:
+    if: inputs.lane == 'historical-v3-webkit-320' && github.repository == 'nickhaney916-lang/Closet-Current' && github.actor_id == '340202496' && github.ref == 'refs/heads/research/assignment47-camera-ci-review-HOLD' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref_protected
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: ci-inputs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 4d6707271af689941169cb9baa9a6867eefdab5c
+          persist-credentials: false
+          path: _adopted
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: c2b1ae41603d476358af39eba99008914fac8046
+          persist-credentials: false
+          path: _historical_v3
+      - name: Exact historical v3 export into adopted WebKit at 320 px
+        env:
+          APPROVED_LANE: ${{ inputs.lane }}
+        shell: bash
+        run: |
+          printf '%s  %s\n' 0fa8c64cbefbad6bc2bab4c140f87b75c0cd4557524038ea0c034fe40d141e52 ci-inputs/v3-webkit-review/run.sh | sha256sum -c --status
+          bash ci-inputs/v3-webkit-review/run.sh
