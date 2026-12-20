@@ -13,4 +13,5 @@ phase=HISTORICAL_BUILD
 phase=ADOPTED_BUILD
 (cd adopted && node scripts/build.mjs)
 phase=WEBKIT
+printf "%s\n" "A1812_V3_WEBKIT_320_TRACE phase=modules"
 node runner.mjs "$PWD/older/dist" "$PWD/adopted/dist" "$PWD/fixtures"

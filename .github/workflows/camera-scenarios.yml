@@ -1138,5 +1138,5 @@ jobs:
           APPROVED_LANE: ${{ inputs.lane }}
         shell: bash
         run: |
-          printf '%s  %s\n' 0fa8c64cbefbad6bc2bab4c140f87b75c0cd4557524038ea0c034fe40d141e52 ci-inputs/v3-webkit-review/run.sh | sha256sum -c --status
+          printf '%s  %s\n' a651aecbc20a823a9dcbb7d0738b7e66f9c27113cd76b10223138f4214c4ddec ci-inputs/v3-webkit-review/run.sh | sha256sum -c --status
           bash ci-inputs/v3-webkit-review/run.sh

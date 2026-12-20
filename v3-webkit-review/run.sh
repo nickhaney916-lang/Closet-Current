@@ -30,8 +30,8 @@ check_tree "$old" "$older" d8879b394118cff8a02e7d63c7298fedf61b1f8e
 sha256sum -c --status <<PINNED_INPUTS
 2b86c6cf687f4f97fdeaf8d988aef4336056a6eba95824a04d76fe60c91b7d6a  $inputs/Dockerfile
 0773488209a481b1d51db97504581a4fd129598d5da7d6cc30357f8ff1d802e1  $inputs/packages.tsv
-cb216e9f60c5f85c34efb9c71ac7b59c8f857c963574f6b90c9e17cc162b4f85  $review/runner.mjs
-a18023797e6d74634fb8e83010e6912db084a5463ebe7855af6e5211bf1eef38  $review/entrypoint.sh
+62042e41a8ce5b85c599315eb8dd7227e1f6f69b5b225028e2e4ab75b83e02f3  $review/runner.mjs
+6f82d4ccbcaf316bcb15f069df3509bcf89c5403988569ab0fa0c9945e9727c9  $review/entrypoint.sh
 24e989bc6ec4be9990518521903ddeaff431d61b7ace60db38505c6059da3c1f  $review/verify.mjs
 PINNED_INPUTS
 unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_AUTH_CONFIG
@@ -145,7 +145,10 @@ stage=ISOLATED_WEBKIT
   --tmpfs /tmp:rw,nosuid,nodev,size=768m,mode=1777 \
   -e HOME=/tmp -e M181_ENGINE=webkit -e M181_WIDTH=320 \
   "$img" >"$tmp/runtime.log" 2>&1 || {
-    grep -E '^A1812_V3_WEBKIT_320(_BOOT)?_HOLD phase=[A-Za-z_-]+$' "$tmp/runtime.log" | tail -n 1 || :
+    # Never emit raw browser logs or payload data; at most three bounded markers.
+    grep -aE '^A1812_V3_WEBKIT_320_TRACE phase=(modules|runtime-invariants|predecessor-manifest|adopted-manifest|fixture-digests|loopback-listener|temporary-input|predecessor-overlay|adopted-overlay|browser-launch|browser-version|predecessor-ui|home-add-gallery-(Tops|Bottoms)|explicit-owner-review-(Tops|Bottoms)|predecessor-v3-download|adopted-fresh-owner-v3-import|adopted-reopen)$' "$tmp/runtime.log" | tail -n 1 || :
+    grep -aE '^A1812_V3_WEBKIT_320_HOLD phase=(setup|cleanup|modules|runtime-invariants|predecessor-manifest|adopted-manifest|fixture-digests|loopback-listener|temporary-input|predecessor-overlay|adopted-overlay|browser-launch|browser-version|predecessor-ui|home-add-gallery-(Tops|Bottoms)|explicit-owner-review-(Tops|Bottoms)|predecessor-v3-download|adopted-fresh-owner-v3-import|adopted-reopen)$' "$tmp/runtime.log" | tail -n 1 || :
+    grep -aE '^A1812_V3_WEBKIT_320_BOOT_HOLD phase=(HISTORICAL_BUILD|ADOPTED_BUILD|WEBKIT)$' "$tmp/runtime.log" | tail -n 1 || :
     exit 78
   }
 stage=EXACT_RECEIPT

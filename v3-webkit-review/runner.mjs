@@ -11,6 +11,8 @@ const APP='4d6707271af689941169cb9baa9a6867eefdab5c';
 const OLD_DIST='ba3b98e9e44f38c3c848ec21c5f115ad5c4927d9c63e7ff6f108c6977c7af214';
 const APP_DIST='29c6589a9e97e1a017c8de9453ce03bec7042af1b392baa58614c89318709ccd';
 const width=320;
+const trace=phase=>console.log("A1812_V3_WEBKIT_320_TRACE phase="+phase);
+trace("runtime-invariants");
 assert.equal(process.version,'v22.23.1');
 assert(process.getuid()>0);
 assert.match(await readFile('/proc/self/status','utf8'),/^NoNewPrivs:\s+1$/m);
@@ -34,8 +36,11 @@ const [oldArg,appArg,fixturesArg]=process.argv.slice(2);
 assert.equal(process.argv.length,5);
 const [older,newer,fixtures]=await Promise.all([oldArg,appArg,fixturesArg].map(x=>realpath(x)));
 assert.notEqual(older,newer);
+trace("predecessor-manifest");
 await hashDistribution(older,OLD_DIST,80);
+trace("adopted-manifest");
 await hashDistribution(newer,APP_DIST,95);
+trace("fixture-digests");
 const fixturePins=[
  ['commons-0003','cb909d7ad9c3940bfa4db0cc50b2ea7025faebe3dcec8fe80067f900760bba64'],
  ['commons-0023','5be4cb0d7017987d8625caf53ac979f0c78245617dc5828aec5f77ae8f4ea8ef']
@@ -52,7 +57,7 @@ const integrity=b=>'sha384-'+createHash('sha384').update(b).digest('base64');
 const mime={'.html':'text/html','.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json','.jpg':'image/jpeg','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.wasm':'application/wasm'};
 const overlays=new Map();
 let root=older,origin,page,browser,context,stage='setup',unexpected=0,errors=0;
-const advance=value=>{stage=value;};
+const advance=value=>{stage=value;trace(value);};
 const server=createServer(async(req,res)=>{
  try{
   if(req.headers.host!==new URL(origin).host||!req.url.startsWith('/'))throw Error();
@@ -82,6 +87,7 @@ const server=createServer(async(req,res)=>{
   res.writeHead(404).end();
  }
 });
+trace('loopback-listener');
 await new Promise((ok,fail)=>server.once('error',fail).listen(0,'127.0.0.1',ok));
 origin='http://127.0.0.1:'+server.address().port;
 async function stageOverlay(base){
@@ -216,10 +222,17 @@ function expectedConfirmation(looks){
   'Cancel or any conflict leaves your current wardrobe unchanged.';
 }
 try{
+ advance('temporary-input');
  temp=await mkdtemp('/tmp/a1812-v3-');
  const fixturePath=join(temp,'historical-v3.json');
- await stageOverlay(older);await stageOverlay(newer);
- browser=await webkit.launch({headless:true});assert.equal(browser.version(),'26.0');
+ advance("predecessor-overlay");
+ await stageOverlay(older);
+ advance("adopted-overlay");
+ await stageOverlay(newer);
+ advance("browser-launch");
+ browser=await webkit.launch({headless:true});
+ advance('browser-version');
+ assert.equal(browser.version(),'26.0');
  advance('predecessor-ui');
  await open(older);await signIn(owner);assert.equal(await rowCount(),0);
  await addFromNormalChooser(originals[0],shirtName,'Tops','T-shirt','Black');
