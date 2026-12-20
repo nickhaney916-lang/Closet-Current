@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ ${M181_ENGINE:-} = webkit && ${M181_WIDTH:-} = 320 && $(id -u) = 1000 && $(node -v) = v22.23.1 ]]
+[[ ${M181_ENGINE:-} = webkit && ${M181_WIDTH:-} =~ ^(320|390|430)$ && $(id -u) = 1000 && $(node -v) = v22.23.1 ]]
 grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/self/status
 [[ $(tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ') = lo ]]
 [[ ! -S /var/run/docker.sock ]]
@@ -28,9 +28,11 @@ node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-const bytes=readFileSync('benchmark/main181-zero-result-native/webkit/320/M181-NEGATIVE-NO-PIECE-RECOVERY.json');
+const width=Number(process.env.M181_WIDTH);
+assert.ok([320,390,430].includes(width));
+const bytes=readFileSync('benchmark/main181-zero-result-native/webkit/'+width+'/M181-NEGATIVE-NO-PIECE-RECOVERY.json');
 const r=JSON.parse(bytes);
-assert.equal(r.engine,'webkit');assert.equal(r.width,320);assert.equal(r.stage,'PASS');
+assert.equal(r.engine,'webkit');assert.equal(r.width,width);assert.equal(r.stage,'PASS');
 assert.equal(r.originalSHA256,'cb909d7ad9c3940bfa4db0cc50b2ea7025faebe3dcec8fe80067f900760bba64');
 assert.equal(r.noSilentSave,true);assert.equal(r.actualInstalledBrowser,true);
 assert.equal(r.actualNormalAppDOMAndIDB,true);assert.equal(r.syntheticAuth,true);
