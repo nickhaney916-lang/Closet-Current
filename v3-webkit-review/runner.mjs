@@ -214,7 +214,7 @@ async function restored(){
    outfits:savedOutfitBoards.map(x=>({name:x.name,slots:x.slots,id:x.savedOutfitId??null}))};
  });
 }
-let temp, receipt;
+let temp, receipt, confirmation="not-seen";
 function expectedConfirmation(looks){
  assert(Number.isSafeInteger(looks)&&looks>=0);
  return 'Import 2 clothes, '+looks+' inspiration looks and 1 outfits in one private transaction? '+
@@ -256,30 +256,41 @@ try{
   assert(row);assert.equal(row.originalPhoto.image,originals[i].url);
  }
  await context.close(); context=null;
- advance('adopted-fresh-owner-v3-import');
- await open(newer);await signIn(owner);assert.equal(await rowCount(),0);
+ advance('adopted-open');
+ await open(newer);
+ advance('adopted-sign-in');
+ await signIn(owner);
+ advance('adopted-empty');
+ assert.equal(await rowCount(),0);
  let dialogs=0,unexpectedDialogs=0;
  const expected=expectedConfirmation(oldBackup.looks.length);
  page.on('dialog',async d=>{
   dialogs++;
   try{
-   if(dialogs!==1||d.type()!=='confirm'||d.message()!==expected){unexpectedDialogs++;await d.dismiss();}
-   else await d.accept();
-  }catch{unexpectedDialogs++;}
+   if(dialogs!==1||d.type()!=='confirm'||d.message()!==expected){confirmation='rejected';unexpectedDialogs++;await d.dismiss();}
+   else {await d.accept();confirmation='accepted';}
+  }catch{confirmation='handler-error';unexpectedDialogs++;}
  });
+ advance('adopted-chooser');
  await page.locator('nav.main-nav button.tab[data-view="closet"]').click();
  await page.locator('details.closet-backup summary').click();
+ advance('adopted-submit');
  await page.locator('#import').setInputFiles({name:'historical-v3.json',mimeType:'application/json',buffer:bytes});
+ advance('adopted-commit-message');
  await page.waitForFunction(()=>document.querySelector('#message')?.textContent?.trim()==='Backup imported atomically. All original photos and outfits were preserved.',null,{timeout:30000});
+ advance('adopted-view-refresh');
  await page.waitForFunction(()=>savedOutfitBoards.length===1&&document.querySelector('#closetCount')?.textContent==='2',null,{timeout:25000});
+ advance('adopted-readback');
  const result=await restored();assert.equal(result.owner,owner);
  assert.equal(result.rows.length,2);
+ advance('adopted-jpeg-and-fields');
  for(const [i,name] of [shirtName,jeansName].entries()){
   const row=result.rows.find(x=>x.name===name);
   const prior=oldBackup.items.find(x=>x.name===name);
   assert(row);assert.equal(row.owner,owner);assert.equal(row.jpeg,originals[i].url);
   for(const key of ['id','category','itemType','color'])assert.equal(row[key],prior[key]);
  }
+ advance('adopted-outfit-and-id');
  assert.equal(result.outfits.length,1);
  assert.equal(result.outfits[0].name,outfitName);
  assert.deepEqual(result.outfits[0].slots,oldOutfits[0].slots);
@@ -295,6 +306,29 @@ try{
    syntheticOwnerMatch:true,unexpected:0,dialogs,syntheticAuth:true,syntheticRecognition:true,cloudStub:true,serviceWorkers:false,sameProfileUpgrade:false,signedBackend:false,familyAlpha:'HOLD'};
 }catch{
  console.error('A1812_V3_WEBKIT_320_HOLD phase='+stage);
+ if(stage.startsWith('adopted-')){
+  console.error('A1812_V3_WEBKIT_320_IMPORT_CONFIRMATION state='+confirmation);
+  if(page&&!page.isClosed()){
+   try{
+    const value=(await page.locator('#message').textContent({timeout:1200}))?.trim()||'';
+    const known=[
+     ['Backup imported atomically. All original photos and outfits were preserved.','committed'],
+     ['Import canceled. Your original closet was preserved.','canceled'],
+     ['This backup has an original photo without a verification checksum.','missing-original-checksum'],
+     ['This backup has conflicting verification checksums','conflicting-original-checksum'],
+     ['This backup repeats an original photo','duplicate-original'],
+     ['Unsupported outfit organization backup version.','organization-version'],
+     ['Restore a version 5 backup to replace organized outfits.','organized-wardrobe'],
+     ['Finish saving your photos and outfit changes','busy-cover'],
+     ['LEGACY_ATOMIC_OUTFIT_CATEGORY_REVIEW_REQUIRED','outfit-category-review'],
+     ['LEGACY_ATOMIC_MISSING_ORIGINAL','missing-original'],
+     ['Private wardrobe is locked;','wardrobe-locked']
+    ];
+    const kind=known.find(([prefix])=>value.startsWith(prefix))?.[1]||(value?'other':'empty');
+    console.error('A1812_V3_WEBKIT_320_IMPORT_STATUS state='+kind);
+   }catch{console.error('A1812_V3_WEBKIT_320_IMPORT_STATUS state=unavailable');}
+  }
+ }
  process.exitCode=78;
 }finally{
  const outcome=await Promise.allSettled([context?.close(),new Promise((ok,fail)=>server.close(e=>e?fail(e):ok()))]);
