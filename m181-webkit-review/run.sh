@@ -88,7 +88,32 @@ stage=PINNED_IMAGE
 "${docker_local[@]}" pull --platform linux/amd64 "$base" >/dev/null
 [[ $( "${docker_local[@]}" image inspect --format '{{.Id}}' "$base" ) = sha256:f1952adcbdce8c2687d152ce5685ae0e541bdbd73963e8a255f8f629ebf71b23 ]]
 stage=OFFLINE_BUILD
-"${docker_local[@]}" build --platform linux/amd64 --network none --pull=false -t "$img" "$tmp" >"$tmp/docker-build.log" 2>&1
+if BUILDKIT_PROGRESS=plain "${docker_local[@]}" build --platform linux/amd64 --network none --pull=false -t "$img" "$tmp" >"$tmp/docker-build.log" 2>&1; then
+  :
+else
+  build_rc=$?
+  # Emit only a fixed signature label. Never print build text or mask failure.
+  log="$tmp/docker-build.log"
+  if grep -aFq 'No space left on device' "$log"; then
+    reason=DISK_FULL
+  elif grep -aFq 'Pathname to install is not absolute' "$log"; then
+    reason=APT_LOCAL_PATH
+  elif grep -aEq 'unmet dependencies|Unable to correct problems|held broken packages' "$log"; then
+    reason=APT_DEPENDENCIES
+  elif grep -aEq 'dpkg: error|Sub-process /usr/bin/dpkg returned an error' "$log"; then
+    reason=DPKG_ERROR
+  elif grep -aEq 'failed to compute cache key|failed to calculate checksum|COPY failed:' "$log"; then
+    reason=BUILD_CONTEXT
+  elif grep -aEq 'failed to resolve source metadata|failed to fetch anonymous token|toomanyrequests:' "$log"; then
+    reason=BASE_RESOLUTION
+  elif grep -aEq 'Cannot connect to the Docker daemon|error during connect:' "$log"; then
+    reason=DOCKER_CONNECTION
+  else
+    reason=UNCLASSIFIED
+  fi
+  printf 'M181_WEBKIT_320_BUILD_SIGNATURE=%s\n' "$reason"
+  exit "$build_rc"
+fi
 stage=ISOLATED_WEBKIT
 "${docker_local[@]}" run --rm --name "$ctr" --network none --read-only --user 1000:1000 \
   --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --shm-size 256m \
