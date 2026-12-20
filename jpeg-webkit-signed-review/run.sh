@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+test "$GITHUB_REPOSITORY" = nickhaney916-lang/Closet-Current
+test "$GITHUB_ACTOR_ID" = 340202496
+test "$GITHUB_REF" = refs/heads/research/assignment47-camera-ci-review-HOLD
+test "$GITHUB_EVENT_NAME" = workflow_dispatch
+test "$GITHUB_RUN_ATTEMPT" = 1
+[[ $GITHUB_SHA =~ ^[a-f0-9]{40}$ && $GITHUB_RUN_ID =~ ^[0-9]+$ ]]
+[[ $APPROVED_LANE = jpeg-webkit-signed-320 && $GITHUB_REF_PROTECTED = true && $RUNNER_ENVIRONMENT = github-hosted ]]
+[[ $GITHUB_WORKSPACE = "$PWD" && $(git -C ci-inputs rev-parse HEAD) = "$GITHUB_SHA" ]]
+[[ -z $(git -C ci-inputs status --porcelain) && $(git -C _adopted rev-parse HEAD) = 4d6707271af689941169cb9baa9a6867eefdab5c ]]
+[[ -z $(git -C _adopted status --porcelain) ]]
+[[ $(git -C _adopted rev-parse 'HEAD^{tree}') = f8a78d0953e0f22aa7cb1f9ced79248c822c1b71 ]]
+test "$(id -u)" -ne 0
+test "$(uname -m)" = x86_64
+grep -Fxq 'ID=ubuntu' /etc/os-release
+grep -Fxq 'VERSION_ID="22.04"' /etc/os-release
+export LC_ALL=C
+unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_AUTH_CONFIG
+w="$(mktemp -d "${RUNNER_TEMP:?}/closet-runtime-probe.XXXXXXXX")"
+trap 'rm -rf -- "$w"' EXIT
+mkdir "$w/home" "$w/docker" "$w/browser"
+export HOME="$w/home" DOCKER_CONFIG="$w/docker"
+d=(docker --host unix:///var/run/docker.sock)
+phase=DOCKER_HOST
+trap 'printf "HOLD: %s\n" "$phase"; exit 78' ERR
+read -r ver platform < <("${d[@]}" version --format '{{.Server.Version}} {{.Server.Os}}/{{.Server.Arch}}' 2>"$w/docker.err")
+test "$platform" = linux/amd64
+[[ "$ver" =~ ^([0-9]+)\. ]]
+(( BASH_REMATCH[1] >= 28 ))
+phase=DOCKER_FIREWALL_CHAIN
+sudo -n iptables -w 5 -C FORWARD -j DOCKER-USER >"$w/iptables.log" 2>&1
+phase=CLI_PROVENANCE
+release=https://github.com/supabase/cli/releases/download/v3.6.0
+archive=supabase_3.6.0_linux_amd64.tar.gz
+original="$PWD"
+cd "$w"
+curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 90 -o "$archive" "$release/$archive" >"$w/curl.log" 2>&1
+echo "cbba6a39960ff3b4ca8c8052c0ae41dd150d15f0fa50fe1d86e29e2e96890327  $archive" | sha256sum -c --status
+tar -xzf "$archive" --no-same-owner --no-same-permissions -- supabase
+test -f supabase && test ! -L supabase
+echo '3451936986c6d57470abe8237dbb8cfc4e7bf503aa37be23dc1ee2c672c6da5b  supabase' | sha256sum -c --status
+test "$(env -i PATH=/usr/bin:/bin HOME="$w/home" SUPABASE_TELEMETRY_DISABLED=true timeout 8 ./supabase --version 2>"$w/cli.log")" = 3.6.0
+phase=REVIEW_INPUTS
+cd "$original"
+# Work only on explicit, pinned inputs copied to a private directory outside the checkout.
+cd ci-inputs
+sha256sum -c --status <<'PINNED_INPUTS'
+d8cb5d73e633051c1b7f5b1a7fe268d7bd322ab85a483039443fdb7ea6dea9fc  jpeg-browser-review/baseline.jpg
+8414fe00adddafc9d02d39d801f96d150c1c7dde5ba1dfafa06b3db3a2066ff7  jpeg-browser-review/forged-eoi.jpg
+e64a7cd2eb9f37b9ebab8b401862978701fc7ea48dd189f1c78e1a8a09b24739  jpeg-browser-review/jpeg-caller.mjs
+d7b9d56acf90586db46a489889d5db7f76e5b796865bf9a1b527242ad8a73844  jpeg-browser-review/truncated-entropy.jpg
+2b86c6cf687f4f97fdeaf8d988aef4336056a6eba95824a04d76fe60c91b7d6a  m181-webkit-review/Dockerfile
+0773488209a481b1d51db97504581a4fd129598d5da7d6cc30357f8ff1d802e1  m181-webkit-review/packages.tsv
+9a4148192c2007ea2203fe2134d4381441e79ad27946f90e86de1e7d423f8c85  m181-webkit-review/run.sh
+d1742f152bc0bfaf35661a0fa7c9312d12e6824e7f1ef7c620781b57277ce453  signed-stack-review/images.json
+9832a5756f33fd2ddae50c3fc4bcbf0efd776db2f976dffb282f89efa055c792  signed-stack-review/qualify.py
+ca94ff5a03ed14180cf515c0d97272188598f31cf67905bfd84052d7f7ade1cd  signed-storage-review/adapter.py
+7b28ce62334d5e23af851867dffe5e64e00063a46430700b680c37af3b26d662  signed-storage-review/catalog.py
+34795875f8c18fdc0540f115093f8a17d43eb40f91aeac5731fbd39f60882959  signed-storage-review/fixture.jpg
+126fc916eea522c989afa7a85a2ccc7d4404382d67012a7bc53df5825df58b1c  signed-storage-review/fixture_witness.py
+a09c558b9dfded921b1c544969a1592b5105d2f9a6b6d4ebfee7cebb0890e637  signed-storage-review/namespace_guard.py
+4ff061273659e6dd3afd83c65c3efc9ed38addc2eeb0b50854a4f890925cfc59  signed-storage-review/relay.py
+1d27cdaff13d24781ca7c16f3da800599b2110137bdb81bf82174a8184b635b0  signed-storage-review/storage_lane.py
+7b5ce0c5f61ba9f7a55280a70805639f14ace69b8501febe50a7a70b541cd9fc  jpeg-webkit-signed-review/unix_fixture_listener.py
+1c0729d1b96e614e544cacbc3b2412a52115ff3dece6a4ec2d214d0df57a39dc  jpeg-webkit-signed-review/live_fixture_smoke.py
+b0ab8fa874591283e072130309cdfe4f2b20cddebaa5bc4c74797ff5d3adc3e5  jpeg-webkit-signed-review/fixed-backend.mjs
+2139d530a22950dd7640c94714b917dbeb06c7057227450d1ad499f3019b2784  jpeg-webkit-signed-review/jpeg-route-policy.mjs
+c3a6349afe76c5c3be25d017e0af2a6453ad030ad4fa169fd6175ea905d56da6  jpeg-webkit-signed-review/signed-webkit.patch
+2ff5954e6652c6b78619f14c1e4dfb977448509b648b3feb43839e7e0ebf80fc  jpeg-webkit-signed-review/runner.mjs
+ea2a1d94f77aa355b717738131db2ec3cccaf84f69b3b811573dfa041398bbac  jpeg-webkit-signed-review/entrypoint.sh
+a53ee5764f63480fc1808e2c9c49f1ea5140569dec07e080878c2c808c168152  jpeg-webkit-signed-review/webkit_lane.py
+PINNED_INPUTS
+mkdir -p "$w"/{m181-webkit-review,signed-stack-review,signed-storage-review}
+cp m181-webkit-review/run.sh "$w/m181-webkit-review/"
+cp signed-stack-review/{qualify.py,images.json} "$w/signed-stack-review/"
+cp signed-storage-review/{adapter.py,catalog.py,fixture.jpg,fixture_witness.py,namespace_guard.py,relay.py,storage_lane.py} "$w/signed-storage-review/"
+cp jpeg-webkit-signed-review/{webkit_lane.py,unix_fixture_listener.py} "$w/signed-storage-review/"
+patch="$PWD/jpeg-webkit-signed-review/signed-webkit.patch"
+cd "$w"
+git apply --check --whitespace=error "$patch"
+git apply --whitespace=error "$patch"
+sha256sum -c --status <<'STAGED_INPUTS'
+643d464606e56eb6adff45fd679de2a6414794b2800fb3ac73258fbb613bb7f7  m181-webkit-review/run.sh
+06dbab8fcc38e05b20b6e587bd753c3332a08bdb8014ac02aed1e7ce77128476  signed-stack-review/qualify.py
+989adec73f99ccb7c61bb7033a9461601feb5bbcb59efe67f43e0f5a14a849a9  signed-storage-review/storage_lane.py
+STAGED_INPUTS
+cd "$original"
+phase=LISTENER_PREFLIGHT
+# Exercise the reviewed, no-browser TLS and socket cleanup witness first.
+[[ $(id -u) -gt 0 && $(id -g) -gt 0 ]]
+mkdir "$w/smoke"
+cp ci-inputs/jpeg-webkit-signed-review/{unix_fixture_listener.py,live_fixture_smoke.py} "$w/smoke/"
+env -i HOME="$w/home" PATH=/usr/bin:/bin LC_ALL=C /usr/bin/timeout 30s /usr/bin/python3 -B "$w/smoke/live_fixture_smoke.py"
+phase=SIGNED_WEBKIT_320
+bash "$w/m181-webkit-review/run.sh" "$w"
+phase=FINAL_CLEANUP
+receipt=$(cat "$w/browser/result")
+rm -rf -- "$w"
+[[ ! -e $w ]]
+trap - EXIT
+printf '%s\n' "$receipt"
+printf 'JPEG_WEBKIT_320_OK adopted=%s ci=%s cases=4 downloads=0 fixture_restored=true cleanup=verified\n' "$(git -C _adopted rev-parse HEAD)" "$GITHUB_SHA"

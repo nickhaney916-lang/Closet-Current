@@ -1,0 +1,319 @@
+--- a/signed-stack-review/qualify.py
++++ b/signed-stack-review/qualify.py
+@@ -183,6 +183,7 @@
+ def main():
+     require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('RUNNER_ENVIRONMENT')=='github-hosted','DISPOSABLE_RUNNER_REQUIRED')
+     require(os.geteuid()!=0,'NONROOT_EXECUTOR_REQUIRED')
++    require(os.environ.get('APPROVED_LANE')=='jpeg-webkit-signed-320' and len(sys.argv)==4,'WEBKIT_LANE')
+     cli=Path(sys.argv[1]).resolve()
+     require(hashlib.sha256(cli.read_bytes()).hexdigest()==LOCK['cli_binary_sha256'],'CLI_DIGEST')
+     require(set(IMAGES)==set(SUFFIX) and len(LOCK['image_candidate'])==6,'IMAGE_PLAN')
+@@ -297,7 +298,7 @@
+             stage='DISPOSABLE_SIGNED_STORAGE'
+             browser_root=Path(sys.argv[3]).resolve()
+             roster=[]
+-            for width in (320,390,430):
++            for width in (320,):
+                 b={'email':f'closet-{secrets.token_hex(12)}@example.test','password':secrets.token_urlsafe(36)}
+                 enrolled=auth_request(opener,'/signup',anon,b)
+                 identity=enrolled['user']['id']
+@@ -334,7 +335,7 @@
+             elif created and started: print('STACK_CLEANUP_VERIFIED containers=0 volumes=0 networks=0 scoped_rules=0')
+             if success and clean:
+                 print('DISPOSABLE_SIGN_IN_OK roles=6 ordered_migrations=2 loopback=true')
+-                print('SCOPED_CLEANUP_OK CHROMIUM=THREE_WIDTHS JPEG_REJECTIONS=PASS FIFTH_ROLLBACK=NOT_RERUN')
++                print('SCOPED_CLEANUP_OK WEBKIT=320 CHROMIUM=NOT_RUN')
+                 return 0
+     return 78
+
+--- a/signed-storage-review/storage_lane.py
++++ b/signed-storage-review/storage_lane.py
+@@ -2,7 +2,6 @@
+ import hashlib
+ import http.client
+ import json
+-from itertools import combinations
+ import os
+ from pathlib import Path
+ import re
+@@ -20,6 +19,7 @@
+ from catalog import compose
+ from fixture_witness import verify
+ from namespace_guard import require_isolated
++from webkit_lane import serve, supervise_browser
+
+ HERE = Path(__file__).resolve().parent
+ HOST = "qualification.example.test"
+@@ -28,29 +28,6 @@
+ PHOTO_SHA = "34795875f8c18fdc0540f115093f8a17d43eb40f91aeac5731fbd39f60882959"
+ BLOCK = 32 * 1024 * 1024
+ SAFE_ENV = {"PATH":"/usr/bin:/bin","LC_ALL":"C","PYTHONDONTWRITEBYTECODE":"1"}
+-
+-def jpeg_diagnostic_lines(stdout):
+-    # Both process boundaries share the same finite vocabulary. No raw browser output.
+-    allowed={b"SANDBOX_PREFLIGHT",b"SANDBOX_RECEIPT",b"INPUT",b"BROWSER_START",b"ALL_THREE_WIDTHS",b"BROWSER_RESULT"}
+-    steps={b"PAGE_LOAD",b"SANDBOX",b"SIGNED_LOGIN",b"FRESH_OWNER",b"CONTROL_FIXTURE",b"BACKUP_CONTROLS",
+-           b"CONTROL_SNAPSHOT",b"STARTUP_SETTLED",b"STARTUP_EMPTY",b"EXPORT_ORIGINAL_FIXTURE",b"EXPORT_INVOKE",b"EXPORT_REJECTION",
+-           b"EXPORT_UNEXPECTED_DOWNLOAD",b"EXPORT_WRONG_HASH",b"EXPORT_WARDROBE_GUARD",b"EXPORT_OTHER",
+-           b"EXPORT_UNCHANGED",b"FIXTURE_RESTORATION",b"TRANSPORT_RECEIPT"}
+-    steps.update(label+b"_"+detail for label in (b"TRUNCATED",b"EARLY_END") for detail in (
+-        b"SELECT",b"REJECTION",b"UNCHANGED",b"BAD_ENCODING",b"WRONG_HASH",b"BACKUP_SHAPE",
+-        b"GARMENT_SHAPE",b"OWNER_REQUIRED",b"OTHER",b"UNEXPECTED_CONFIRM"))
+-    flags=(b"STORE_LIST",b"ITEMS",b"STATE",b"OTHER_STORE",b"DIALOG",b"DOWNLOAD")
+-    for check in (b"TRUNCATED",b"EARLY_END",b"EXPORT",b"RESTORED",b"CONTROL"):
+-        steps.update(check+b"_"+phase for phase in (b"SNAPSHOT_READ",b"COMPARE"))
+-        steps.update(check+b"_CHANGED_"+b"_".join(group)
+-                     for count in range(1,len(flags)+1) for group in combinations(flags,count))
+-    allowed.update(b"CHROMIUM_"+str(width).encode()+suffix for width in (320,390,430)
+-                   for suffix in [b"",*(b"_"+step for step in steps)])
+-    canonical={b"JPEG_CHROMIUM_HOLD "+label for label in allowed}
+-    lines=stdout[:8192].split(b"\n")
+-    if len(stdout)>8192:
+-        lines.pop()  # Drop the possibly truncated final line.
+-    return tuple(row.decode("ascii") for row in lines if row in canonical)
+
+ def run(args, **kwargs):
+     return subprocess.run(args, env=SAFE_ENV, capture_output=True, check=True, **kwargs).stdout
+@@ -106,48 +83,14 @@
+             if verify(signed,work["owner"],fixture_photo) != {"signedIdentityMatches":True,"privateJPEGBytesMatch":True,"durableBackupRevision":1}:
+                 raise ValueError("fixture evidence incomplete")
+             require_isolated(host_net)
+-            node=browser_root/"node"
+-            process_env={**SAFE_ENV,"HOME":str(browser_root/"home"),
+-                         "PLAYWRIGHT_BROWSERS_PATH":str(browser_root/"browsers")}
+-            def invoke(path, args, seconds):
+-                return subprocess.run([str(node),str(browser_root/path),*args],env=process_env,
+-                                      cwd=browser_root,capture_output=True,check=False,timeout=seconds)
+-            pre=invoke("runner-preflight.mjs",["--qualification-only"],90)
+-            expected={'qualificationOnly':True,'appTestsRun':0,'chromium':'141.0.7390.37',
+-                      'chromiumSandboxEvidence':True,'scope':'chromium-only','loopbackOnly':True}
+-            if pre.returncode!=0 or not (0<len(pre.stdout)<4096):
+-                print("JPEG_CHROMIUM_HOLD SANDBOX_PREFLIGHT")
+-                return 78
+-            got=json.loads(pre.stdout)
+-            if got!=expected or any(type(got[k])!=type(v) for k,v in expected.items()):
+-                print("JPEG_CHROMIUM_HOLD SANDBOX_RECEIPT")
+-                return 78
+-            result=invoke("runner.mjs",[str(w/"browser-roster.json"),str(browser_root/"app/dist"),
+-                                       str(w/"cert.pem"),str(server.server_port)],350)
+-            if result.returncode!=0 or len(result.stdout)>8192:
+-                for line in jpeg_diagnostic_lines(result.stdout):
+-                    print(line)
+-                print("JPEG_CHROMIUM_HOLD BROWSER_RESULT")
+-                return 78
+-            lines=result.stdout.splitlines()
+-            prefix=b"JPEG_CHROMIUM_WIDTH_OK "
+-            if len(lines)!=3 or not all(line.startswith(prefix) for line in lines):
+-                raise ValueError("browser receipt count")
+-            for row,width in zip(lines,(320,390,430),strict=True):
+-                expected={'width':width,'cases':{'truncated-entropy':True,'forged-eoi':True,'import-unchanged':True,'export-rejected':True},
+-                          'downloads':0,'fixtureRestored':True}
+-                got=json.loads(row[len(prefix):])
+-                if (got!=expected or any(type(got[k])!=type(v) for k,v in expected.items())
+-                    or any(type(v) is not bool for v in got['cases'].values())):
+-                    raise ValueError("browser receipt mismatch")
++            serve(w, adapter)
+             require_isolated(host_net)
+         finally:
+             server.shutdown()
+             thread.join(10)
+             if thread.is_alive():
+                 raise RuntimeError("fixture adapter cleanup incomplete")
+-    print("NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1")
+-    print("JPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0")
++    print("WEBKIT_SIGNED_CHANNEL_CLOSED")
+     return 0
+
+ def command_class(exc):
+@@ -263,18 +206,13 @@
+                 raise ValueError("private relay socket did not start")
+             uid,gid = str(os.getuid()),str(os.getgid())
+             print("STORAGE_STAGE ISOLATED_NAMESPACE_WITNESS")
+-            proc = subprocess.run(["/usr/bin/sudo","-n","/usr/bin/unshare","--net","/bin/bash","-ec",'''
++            argv = ["/usr/bin/sudo","-n","/usr/bin/unshare","--net","/bin/bash","-ec",'''
+                 /usr/sbin/ip link set lo up
+                 exec /usr/bin/setpriv --reuid="$1" --regid="$2" --clear-groups --no-new-privs \
+                      /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C /usr/bin/timeout --kill-after=6s 510s \
+                      /usr/bin/python3 -B "$3" --child "$4" "$5" "$6"
+-            ''',"_",uid,gid,str(Path(__file__).resolve()),tmp,host_net,str(browser_root)],
+-                timeout=525,env=SAFE_ENV,capture_output=True)
+-            expected=b"NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1\nJPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0"
+-            if proc.returncode!=0 or proc.stdout.strip()!=expected:
+-                for line in jpeg_diagnostic_lines(proc.stdout):
+-                    print(line)
+-                raise ValueError("namespace result incomplete")
++            ''',"_",uid,gid,str(Path(__file__).resolve()),tmp,host_net,str(browser_root)]
++            supervise_browser(argv,w,browser_root,roster,SAFE_ENV)
+         finally:
+             if relay.poll() is None:
+                 relay.send_signal(signal.SIGINT)
+@@ -287,7 +225,6 @@
+             if (w/"gateway.sock").exists():
+                 raise ValueError("private relay socket not removed")
+         print("NAMESPACE_SIGNED_STORAGE_OK identity=match exact_jpeg=true backup_revision=1")
+-        print("JPEG_CHROMIUM_OK widths=320,390,430 cases_per_width=4 downloads=0")
+         print("TRANSPORT_CLEANUP_OK")
+
+ if __name__ == "__main__":
+--- a/m181-webkit-review/run.sh
++++ b/m181-webkit-review/run.sh
+@@ -4,56 +4,47 @@
+ adopted=4d6707271af689941169cb9baa9a6867eefdab5c
+ tree=f8a78d0953e0f22aa7cb1f9ced79248c822c1b71
+ base=docker.io/library/debian@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea
+-[[ ( ${APPROVED_LANE:-} =~ ^m181-webkit-(320|wide)$ || ${APPROVED_LANE:-} = jpeg-webkit-320 ) && ${GITHUB_EVENT_NAME:-} = workflow_dispatch ]]
++[[ ${APPROVED_LANE:-} = jpeg-webkit-signed-320 && ${GITHUB_EVENT_NAME:-} = workflow_dispatch ]]
+ [[ ${GITHUB_REPOSITORY:-} = nickhaney916-lang/Closet-Current && ${GITHUB_ACTOR_ID:-} = 340202496 ]]
+ [[ ${GITHUB_REF:-} = refs/heads/research/assignment47-camera-ci-review-HOLD && ${GITHUB_REF_PROTECTED:-} = true && ${GITHUB_RUN_ATTEMPT:-} = 1 ]]
+ [[ ${GITHUB_SHA:-} =~ ^[a-f0-9]{40}$ && ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && $(uname -m) = x86_64 ]]
+ [[ $(git -C ci-inputs rev-parse HEAD) = "$GITHUB_SHA" ]]
++w=$1
++jpeg="$GITHUB_WORKSPACE/ci-inputs/jpeg-webkit-signed-review"
++fixtures="$GITHUB_WORKSPACE/ci-inputs/jpeg-browser-review"
++umask 022
+ src="$GITHUB_WORKSPACE/_adopted"
+ inputs="$GITHUB_WORKSPACE/ci-inputs/m181-webkit-review"
+ [[ $(git -C "$src" rev-parse HEAD) = "$adopted" && $(git -C "$src" rev-parse 'HEAD^{tree}') = "$tree" ]]
+ [[ -z $(git -C "$src" status --porcelain --untracked-files=no) ]]
+-[[ $(git -C "$src" rev-parse HEAD:scripts/test-main181-zero-proposal-native-browser.mjs) = ea1a5bdb7f0617c71695f9b0382afd6ff7d5f089 ]]
+-[[ $(git -C "$src" rev-parse HEAD:benchmark/locked-photo-sources.json) = 5af9b4412e861d6cb6c638e4a414aedcb813f16e ]]
++[[ $(git -C "$src" rev-parse HEAD:scripts/build.mjs) = e03c7f9c034a9ca80e83c6577d8865fe9bb3e11c ]]
+ printf '%s  %s\n' 0773488209a481b1d51db97504581a4fd129598d5da7d6cc30357f8ff1d802e1 "$inputs/packages.tsv" | sha256sum -c --status
+-git -C "$src" ls-tree -r HEAD -- public scripts/build.mjs scripts/test-main181-zero-proposal-native-browser.mjs benchmark/fixtures/commons-0003.jpg benchmark/locked-photo-sources.json |
+-  awk '$1!="100644" && $1!="100755"{bad=1} END{exit (bad||NR!=99)}'
++git -C "$src" ls-tree -r HEAD -- public scripts/build.mjs |
++  awk '$1!="100644" && $1!="100755"{bad=1} END{exit (bad||NR!=96)}'
+ unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_AUTH_CONFIG
+ docker_local=(docker --host unix:///var/run/docker.sock)
+ stage=FETCH
+ tmp=$(mktemp -d)
+-img="m181-webkit-ci:${GITHUB_RUN_ID}"
+-ctr="m181-webkit-${GITHUB_RUN_ID}"
++img="jpeg-webkit-ci:${GITHUB_RUN_ID}"
+ cleanup() {
+   result=$?
+   trap - EXIT
+-  "${docker_local[@]}" rm -f "$ctr" >/dev/null 2>&1 || :
+-  "${docker_local[@]}" image rm "$img" >/dev/null 2>&1 || :
+-  rm -rf -- "$tmp"
+-  if ((result)); then printf 'M181_WEBKIT_%s_HOLD phase=%s\n' "${APPROVED_LANE#m181-webkit-}" "$stage"; fi
++  set +e
++  if [[ $stage = IMAGE_ID || -s $w/browser/image.id ]]; then
++    "${docker_local[@]}" image rm "$img" >/dev/null 2>&1 || result=78
++    left=$("${docker_local[@]}" image ls -q --filter "reference=$img") || result=78
++    [[ -z $left ]] || result=78
++  fi
++  rm -rf -- "$tmp" || result=78
++  if ((result)); then printf 'JPEG_WEBKIT_HOLD phase=%s\n' "$stage"; fi
+   exit "$result"
+ }
+ trap cleanup EXIT
+ mkdir -p "$tmp/payload" "$tmp/debs" "$tmp/node" "$tmp/payload/node_modules/"{playwright,playwright-core} "$tmp/browsers/webkit-2215"
+-git -C "$src" archive HEAD -- public scripts/build.mjs scripts/test-main181-zero-proposal-native-browser.mjs benchmark/fixtures/commons-0003.jpg benchmark/locked-photo-sources.json |
++git -C "$src" archive HEAD -- public scripts/build.mjs |
+   tar -x -C "$tmp/payload"
+-printf '%s  %s\n' cb909d7ad9c3940bfa4db0cc50b2ea7025faebe3dcec8fe80067f900760bba64 "$tmp/payload/benchmark/fixtures/commons-0003.jpg" | sha256sum -c --status
+-if [[ $APPROVED_LANE == jpeg-webkit-320 ]]; then
+-  mkdir -p "$tmp/payload/jpeg-webkit-review"
+-  (
+-    cd "$GITHUB_WORKSPACE/ci-inputs"
+-    sha256sum -c --status <<'JPEG_INPUTS'
+-e64a7cd2eb9f37b9ebab8b401862978701fc7ea48dd189f1c78e1a8a09b24739  jpeg-browser-review/jpeg-caller.mjs
+-d8cb5d73e633051c1b7f5b1a7fe268d7bd322ab85a483039443fdb7ea6dea9fc  jpeg-browser-review/baseline.jpg
+-d7b9d56acf90586db46a489889d5db7f76e5b796865bf9a1b527242ad8a73844  jpeg-browser-review/truncated-entropy.jpg
+-8414fe00adddafc9d02d39d801f96d150c1c7dde5ba1dfafa06b3db3a2066ff7  jpeg-browser-review/forged-eoi.jpg
+-75fe9b3da8f347a6a4e6cb7eabb395fee8fe5c8c88345f4b5c5424e2b6061250  jpeg-webkit-review/policy.mjs
+-80695a1266e7c1a65c8af285175124f432a814deba7b9d8e6c62d9a797c24c2d  jpeg-webkit-review/run.mjs
+-JPEG_INPUTS
+-    cp jpeg-browser-review/{jpeg-caller.mjs,baseline.jpg,truncated-entropy.jpg,forged-eoi.jpg} "$tmp/payload/jpeg-webkit-review/"
+-    cp jpeg-webkit-review/{policy.mjs,run.mjs} "$tmp/payload/jpeg-webkit-review/"
+-  )
+-fi
++cp "$fixtures"/{jpeg-caller.mjs,baseline.jpg,truncated-entropy.jpg,forged-eoi.jpg} "$jpeg"/{runner.mjs,fixed-backend.mjs,jpeg-route-policy.mjs} "$tmp/payload/"
++chmod 0644 "$tmp/payload/"{jpeg-caller.mjs,baseline.jpg,truncated-entropy.jpg,forged-eoi.jpg,runner.mjs,fixed-backend.mjs,jpeg-route-policy.mjs}
+ fetch() { curl --proto '=https' --proto-redir '=https' -fLsS --retry 1 --connect-timeout 12 --max-time 45 --max-filesize "$2" "$1" -o "$3"; }
+ fetch https://nodejs.org/dist/v22.23.1/node-v22.23.1-linux-x64.tar.xz 45000000 "$tmp/node.tar.xz"
+ printf '%s  %s\n' 9749e988f437343b7fa832c69ded82a312e41a03116d766797ac14f6f9eee578 "$tmp/node.tar.xz" | sha256sum -c --status
+@@ -97,7 +88,7 @@
+     list(pool.map(fetch,rows))
+ PY
+ cp "$inputs/Dockerfile" "$tmp/Dockerfile"
+-cp "$inputs/entrypoint.sh" "$tmp/entrypoint.sh"
++cp "$jpeg/entrypoint.sh" "$tmp/entrypoint.sh"
+ # Keep compressed archive duplicates and logs out of the build context.
+ printf '%s\n' '*' '!Dockerfile' '!entrypoint.sh' '!debs/' '!debs/*.deb' '!node/' '!node/node' '!payload/' '!payload/**' '!browsers/' '!browsers/**' > "$tmp/.dockerignore"
+ stage=PINNED_IMAGE
+@@ -127,64 +118,14 @@
+   else
+     reason=UNCLASSIFIED
+   fi
+-  printf 'M181_WEBKIT_%s_BUILD_SIGNATURE=%s\n' "${APPROVED_LANE#m181-webkit-}" "$reason"
++  printf 'JPEG_WEBKIT_BUILD_SIGNATURE=%s\n' "$reason"
+   exit "$build_rc"
+ fi
+-if [[ $APPROVED_LANE == jpeg-webkit-320 ]]; then
+-  stage=JPEG_ISOLATED_WEBKIT_320
+-  "${docker_local[@]}" run --rm --name "$ctr" --network none --read-only --user 1000:1000 \
+-    --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --shm-size 256m \
+-    --tmpfs /tmp:rw,nosuid,nodev,size=768m,mode=1777 \
+-    -e HOME=/tmp -e M181_ENGINE=webkit -e M181_WIDTH=320 -e JPEG_WEBKIT_320=1 \
+-    "$img" >"$tmp/runtime-jpeg.log" 2>&1 || {
+-      # Fixed finite diagnostic: never print raw browser output, secrets, or fixture rows.
+-      grep -E '^JPEG_WEBKIT_LOCAL_320_HOLD phase=WEBKIT_320_[A-Z_]+$' "$tmp/runtime-jpeg.log" | tail -n 1 || :
+-      exit 1
+-    }
+-  stage=JPEG_RECEIPT
+-  grep -qx 'M181_WEBKIT_LOOPBACK_OK' "$tmp/runtime-jpeg.log"
+-  grep -qx 'JPEG_WEBKIT_LOCAL_320_BEHAVIOR_OK' "$tmp/runtime-jpeg.log"
+-  receipt=$(sed -n 's/^JPEG_WEBKIT_LOCAL_320_RECEIPT_SHA256=\([a-f0-9]\{64\}\)$/\1/p' "$tmp/runtime-jpeg.log")
+-  [[ $receipt =~ ^[a-f0-9]{64}$ ]]
+-  printf 'JPEG_WEBKIT_LOCAL_320_OK adopted=%s ci=%s engine=webkit width=320 cases=4 downloads=0 receipt_sha256=%s synthetic_auth=true signed_backend=false\n' "$adopted" "$GITHUB_SHA" "$receipt"
+-elif [[ $APPROVED_LANE == m181-webkit-320 ]]; then
+-stage=ISOLATED_WEBKIT
+-"${docker_local[@]}" run --rm --name "$ctr" --network none --read-only --user 1000:1000 \
+-  --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --shm-size 256m \
+-  --tmpfs /tmp:rw,nosuid,nodev,size=768m,mode=1777 \
+-  -e HOME=/tmp -e M181_ENGINE=webkit -e M181_WIDTH=320 \
+-  "$img" >"$tmp/runtime.log" 2>&1
+-stage=RECEIPT
+-grep -q '^M181_WEBKIT_LOOPBACK_OK$' "$tmp/runtime.log"
+-grep -Eq '^M181_NORMAL_NATIVE_ZERO_PROPOSAL_FAIL_CLOSED_PASS \{"engine":"webkit","width":320,' "$tmp/runtime.log"
+-receipt=$(sed -n 's/^M181_WEBKIT_RECEIPT_SHA256=\([a-f0-9]\{64\}\)$/\1/p' "$tmp/runtime.log")
+-[[ $receipt =~ ^[a-f0-9]{64}$ ]]
+-printf 'M181_WEBKIT_320_OK adopted=%s ci=%s engine=webkit width=320 receipt_sha256=%s synthetic_auth=true\n' "$adopted" "$GITHUB_SHA" "$receipt"
+-else
+-  result=0
+-  for width in 390 430; do
+-    stage="ISOLATED_WEBKIT_$width"
+-    out="$tmp/runtime-$width.log"
+-    if ! "${docker_local[@]}" run --rm --name "$ctr" --network none --read-only --user 1000:1000 \
+-      --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --shm-size 256m \
+-      --tmpfs /tmp:rw,nosuid,nodev,size=768m,mode=1777 \
+-      -e HOME=/tmp -e M181_ENGINE=webkit -e "M181_WIDTH=$width" "$img" >"$out" 2>&1; then
+-      printf 'M181_WEBKIT_WIDE_CASE_HOLD width=%s phase=ISOLATED_WEBKIT\n' "$width"
+-      result=1
+-      continue
+-    fi
+-    stage="RECEIPT_$width"
+-    receipt=$(sed -n 's/^M181_WEBKIT_RECEIPT_SHA256=\([a-f0-9]\{64\}\)$/\1/p' "$out")
+-    if [[ ! $receipt =~ ^[a-f0-9]{64}$ ]] ||
+-      ! grep -q '^M181_WEBKIT_LOOPBACK_OK$' "$out" ||
+-      ! grep -Fq "M181_NORMAL_NATIVE_ZERO_PROPOSAL_FAIL_CLOSED_PASS {\"engine\":\"webkit\",\"width\":$width," "$out"; then
+-      printf 'M181_WEBKIT_WIDE_CASE_HOLD width=%s phase=RECEIPT\n' "$width"
+-      result=1
+-      continue
+-    fi
+-    printf 'M181_WEBKIT_WIDE_CASE_OK adopted=%s ci=%s engine=webkit width=%s receipt_sha256=%s synthetic_auth=true\n' "$adopted" "$GITHUB_SHA" "$width" "$receipt"
+-  done
+-  stage=WIDE_RESULT
+-  (( result == 0 )) || exit "$result"
+-  printf 'M181_WEBKIT_WIDE_OK widths=390,430\n'
+-fi
++stage=IMAGE_ID
++"${docker_local[@]}" image inspect --format '{{.Id}}' "$img" > "$w/browser/image.id"
++grep -Eq '^sha256:[a-f0-9]{64}$' "$w/browser/image.id"
++umask 077
++stage=SIGNED_JPEG_320
++python3 -B "$w/signed-stack-review/qualify.py" "$w/supabase" "$src" "$w/browser"
++[[ -s $w/browser/result ]]
++stage=IMAGE_CLEANUP
